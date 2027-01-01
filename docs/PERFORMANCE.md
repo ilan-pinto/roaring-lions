@@ -3504,7 +3504,8 @@ atlases with mips are ~10.7 MiB once uploaded).
    lit against 0.69 with the lights hidden** (`medium` DPR 1, `high` DPR 1 and 2). Decals and pale
    lips stay under 0.9. CI's gated `aftermath` frame will probably move and need a bless. The lead's
    two options: change the scenario so nothing fires at the capture tick, or accept a named exemption.
-   The 0.9 ceiling was not raised.
+   The 0.9 ceiling was not raised. **The first option was taken on 1 Jan 2027 (GH-3507)**: nothing fires in the scenario any more.
+   The census has not been run again since.
 4. **Open: the D2 muzzle-mesh HDR gains are unwitnessed.** Setting `muzzleCore/Mid/Outer` to 1 left
    `lavi_fire`'s bloom reading unchanged (54125 px / 26.7251) and the pre-bloom max at 6.53 either way;
    what blooms there is the muzzle light on the ground. The three zones are a triangle partition of one

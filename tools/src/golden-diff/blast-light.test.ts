@@ -7,7 +7,7 @@ import { AFTERMATH_SCENARIO, BLAST_LIGHT_SCENARIO, QARN_CLEAR, SCENARIOS, threeU
 import type { DiffSummary } from './diff';
 import { BASELINES, evaluateLayerCheck, isGated, votingFailures } from './baseline';
 
-const landing = BLAST_LIGHT_SCENARIO.orders?.commands[3] ?? '';
+const landing = BLAST_LIGHT_SCENARIO.orders?.commands[4] ?? '';
 
 /** Runs the landing's page script against a fake renderer and reports what it did. */
 function run(liveCount: number): { log: string[]; draws: number[]; threw: string | null; restored: boolean } {
@@ -38,8 +38,8 @@ describe('the blast-light scenario (GH-3328)', () => {
     expect(SCENARIOS).toContain(BLAST_LIGHT_SCENARIO);
     for (const k of ['sandboxMap', 'cameraTile', 'zoom', 'targetTick'] as const) expect(BLAST_LIGHT_SCENARIO[k], k).toEqual(AFTERMATH_SCENARIO[k]);
     expect(unknownParams(new URL(threeUrl(5195, BLAST_LIGHT_SCENARIO)).searchParams)).toEqual([]);
-    expect(BLAST_LIGHT_SCENARIO.orders?.commands.slice(0, 2)).toEqual(QARN_CLEAR.commands);
-    expect(BLAST_LIGHT_SCENARIO.orders?.commands[2]).toBe('window.__lions.step(300 - window.__lions.sim.tickCount);');
+    expect(BLAST_LIGHT_SCENARIO.orders?.commands.slice(0, QARN_CLEAR.commands.length)).toEqual(QARN_CLEAR.commands);
+    expect(BLAST_LIGHT_SCENARIO.orders?.commands[3]).toBe('window.__lions.step(300 - window.__lions.sim.tickCount);');
   });
 
   it('lands ONE bomb in the middle and photographs it at 192 ms, inside the light\'s own life and never at age 0', () => {

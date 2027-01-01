@@ -401,9 +401,14 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   tier (0.0014) and a dead point tier (0.0017, nothing of it in the frame) pass.
 - No parked vehicle replaces the hand weapons at this view and zoom: 16 facings of seven types, best single copy 13 px,
   none blooming. A zoomed or driven subject is untried (`hdr-gains.ts`: a lined-up Lavi barrel is 1.49 at zoom 3).
-- The one POSITIVE bloom check is `aftermath`'s (51628 px / 4.4411). Its light is gunfire: seven muzzle flashes at tick 300,
-  off the frame's top-left corner. If it goes red after a rules change, run `pnpm perf:bloom-census -- --aftermath=only` (it
-  exits 1 on these flashes; read its attribution rows) and read the source again; do not lower the floor.
+- The one POSITIVE bloom check is `soft-smoke`'s (GH-3507): a seventh grenade landing the scene places itself, two frames old,
+  so its fire is still hot (1619 px / 0.6722 locally; 0 with the bloom strength at 0, and 0 once the landing is 12 frames old).
+  Until 1 Jan 2027 it was `aftermath`'s, on light nobody had placed: the sandbox force shot one militia cell between ticks 137
+  and 200, and the one frame drawn after the step to tick 300 still held every muzzle flash of it at age 0 (the GH-2141 defect).
+  The stored pictures of `aftermath` and `rubble` were washed orange by them, and moved when a missile's speed did. `QARN_CLEAR`
+  now walks that cell away, nobody fires (`qarn-scenes-lit.test.ts`), and `aftermath` carries the zero check instead.
+- **A fight anywhere on the map reaches a scene that steps past it in one go**, as light and as draws from the smoke's seeded
+  stream. `soft-smoke` restarts that stream (`SOFT_SMOKE_SEED`), so its six smoke fields no longer depend on what fired before.
 - Every number here is from a Mac; CI's readings replace them.
 
 ## The `rubble` scenario (GH-1197 P5)

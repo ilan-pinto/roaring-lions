@@ -1727,23 +1727,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     maxMeanAbsChannelDelta: 0.004,
     layerChecks: [
       {
-        layer: 'bloom',
-        arms: ['legacy'],
-        minDiffPixels: 17209,
-        minMeanAbsChannelDelta: 1.4803,
-        rationale:
-          'GH-3183 (25 Dec 2026): the one POSITIVE bloom question, moved here from `vehicle` and `kitted`, where nothing is bright enough to ' +
-          'bloom now that hand weapons glint weakly (both keep their zero check). A dead bloom pass passes every zero check. PROVISIONAL, from ' +
-          'a Mac (ANGLE, Vulkan 1.3.0, SwiftShader): 51628 px / 4.4411, 3 bit-identical runs, the same with every glint gain at 0; bloom ' +
-          'strength 0 reads 0 px / 0.0000. THE LIGHT IS GUNFIRE: seven small-arms muzzle flashes of the sandbox force stacked at (24.3, 32.5) at ' +
-          'tick 300, lighting the ground in the top-left corner. Read again on 25 Dec with `perf/bloom-census.ts` (Metal, high, DPR 1): the frame ' +
-          'peaks at 4.20 before bloom, 0.50 with the flash lights hidden, and hiding the glint changes nothing. A rules change can move it. If ' +
-          'this goes red, read the source again with `pnpm perf:bloom-census -- --aftermath=only` (the tool exits 1 on these flashes: read its ' +
-          'attribution rows); do not lower the floor. bloom-census.ts also leaves ' +
-          'the lead a choice about those flashes: moving the fire out of the frame takes this check\'s subject with it. Legacy arm only: the ' +
-          'node arms have not been read.',
-      },
-      {
         layer: 'environment',
         minDiffPixels: 5772,
         minMeanAbsChannelDelta: 0.78,
@@ -1942,7 +1925,8 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     rationale:
       'whole frame, qarn_hadid decal showcase centroid @ (34.5,32), zoom 2.2, tick 300 -- the ' +
       'fixed D4 crater/scorch/oil/rubble/tread/tyre showcase on its road, relief and flat sites, ' +
-      'anchored clear of the sandbox force so no unit and no live effect is in frame. The only ' +
+      'anchored clear of the sandbox force: a few of its parked units show at the left edge, nobody fires (GH-3507) and no live ' +
+      'effect is in frame. The only ' +
       'shipped map with a relief showcase site, and the only gated scenario that stamps any ground ' +
       'decal at all. Noise measured 2026-09-25 (fix wave I-2): 0 px / 0.0000 on 22 of 22 ' +
       'fresh-process captures against a provisional local baseline; at the old framing on the ' +
@@ -2046,10 +2030,25 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'targetTick 300). Floors a third of that, rounded down (880, 0.0763). WATCHED GOING RED: `rlSoftFade` forced to return 1.0 ' +
           '(soft particles still on, the fade dead), a pushed run on the GH-1873 PR, since reverted.',
       },
+      {
+        layer: 'bloom',
+        arms: ['legacy'],
+        // The world view only, like `soft-depth`: the landing stands in it, and the HUD takes no bloom.
+        region: { x: 0, y: 48, w: 1170, h: 852 },
+        minDiffPixels: 539,
+        minMeanAbsChannelDelta: 0.224,
+        rationale:
+          'GH-3507 (1 Jan 2027): the one POSITIVE bloom question, asked on a bright thing this scene places itself: the seventh grenade landing, ' +
+          'just down, its fire still hot. A dead bloom pass passes every zero check. It was asked on `aftermath` (GH-3183), whose light was the ' +
+          'muzzle flashes of a sandbox fight that was over, drawn by the GH-2141 defect; nobody fires there now. PROVISIONAL floor, a third of ' +
+          'one local reading (a Mac, ANGLE on SwiftShader, 1400x900): 1619 px / 0.6722. The final one is a third of ' +
+          'the smallest of three CI readings. WATCHED GOING RED: BLOOM_STRENGTH = 0 in `bloom-spec.ts` reads 0 px / 0.0000. At 12 frames ' +
+          'instead of 2 the landing has cooled and it reads 0 px too. Legacy arm only: the node arms have not been read.',
+      },
     ],
     rationale:
-      "whole frame, aftermath's qarn_hadid framing @ (34.5,32), zoom 2.2, tick 300, plus six rocket landings aged 720 ms " +
-      'on a fixed 16 ms frame: smoke billows on the ground, the soft-particle fade\'s witness (GH-1400). Ceilings carried ' +
+      "whole frame, aftermath's qarn_hadid framing @ (34.5,32), zoom 2.2, tick 300, plus six grenade landings aged 720 ms " +
+      'on a fixed 16 ms frame: smoke billows on the ground, the soft-particle fade\'s witness (GH-1400), and a seventh just down, the bloom\'s (GH-3507). Ceilings carried ' +
       'from aftermath; NO baseline yet: the first comes from CI at the post-merge bless, after the lead has seen it.',
   },
   dusk: {
@@ -2189,8 +2188,8 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
  * must move NOTHING: exactly 0 px and 0.0000. A frame that moves is
  * a bloom adding where nothing exceeds 1.0 (a threshold or smoothWidth drift, or a node graph that blends instead of adding 0).
  * Declared on every gated scenario whose frame is quiet by construction (tick 0, nothing fired, or a framing with no effect in
- * it); `aftermath` is NOT among them -- it steps to tick 300 with the sandbox force firing, and its muzzle-flash lights are the
- * documented over-1.0 pixels in `perf/bloom-census.ts`, so a zero check there would measure the flash, not a defect.
+ * it). `aftermath` joined them with GH-3507, on the legacy arm: it used to hold the muzzle flashes of a sandbox fight that was over,
+ * and nobody fires in it now (`QARN_CLEAR`). A bright thing that comes back into it turns this check red.
  * Witnessed on BOTH node keys and legacy by the parity job (`parity-bands.ts`, band `zero`). Below `ZOOM_FADE_OFF` (0.7) the
  * bloom is already faded to 0 on every arm, so on such a framing this check is true but vacuous; the framings at zoom >= 0.7 are
  * the ones that can fail it.
@@ -2207,10 +2206,10 @@ const BLOOM_ZERO_CHECK: LayerCheckSpec = {
     'ZERO check (no floor), asked with the `glint` layer HELD HIDDEN (`holdHidden`; GH-1361 made the sun glint a deliberate HDR point): the bloom ' +
     'thresholds linear luminance 1.0 and the quiet-frame census holds every frame under 0.9 without the glint, so hiding it must move exactly nothing. Falsified by BLOOM_THRESHOLD = 0.5 in `bloom-spec.ts`: the high-pass then passes the ' +
     'lit ground and the check goes red on any scenario at zoom >= 0.7. Before GH-3183 dropping the hold turned `vehicle` red (485 px / 0.0800: ' +
-    'the hand weapons were glinting). The POSITIVE question is asked on `aftermath`, because a dead bloom pass passes every zero check.',
+    'the hand weapons were glinting). The POSITIVE question is asked on `soft-smoke`, because a dead bloom pass passes every zero check.',
 };
 
-/** The scenarios the zero check is declared on: every gated one except `aftermath` (see `BLOOM_ZERO_CHECK`) and `relief`
+/** The scenarios the zero check is declared on, beside `aftermath` (legacy arm alone: its node readings are not taken); not `relief`
  * (tick 500: the legacy reading is 167 px / 0.0139, pixels exceed linear 1.0; lead-approved 6 Nov, PR 1061). No threshold moved.
  */
 const BLOOM_ZERO_SCENARIOS: readonly string[] = ['quiet', 'open-ground', 'vehicle', 'kitted', 'fogged', 'graded'];
@@ -2284,6 +2283,7 @@ function appendedChecks(id: string, spec: BaselineSpec): readonly LayerCheckSpec
   if (!isGated(spec)) return [];
   const out: LayerCheckSpec[] = [];
   if (BLOOM_ZERO_SCENARIOS.includes(id)) out.push(BLOOM_ZERO_CHECK);
+  if (id === 'aftermath') out.push({ ...BLOOM_ZERO_CHECK, arms: ['legacy'] });
   if (HEIGHT_BLEND_ROCK_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_LEGACY_ZERO, heightBlendNodeFloor(id));
   if (HEIGHT_BLEND_FLAT_SCENARIOS.includes(id)) out.push(HEIGHT_BLEND_NODE_ZERO);
   return out;

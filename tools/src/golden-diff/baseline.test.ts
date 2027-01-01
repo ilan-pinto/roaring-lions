@@ -902,6 +902,8 @@ describe('BASELINES layerChecks', () => {
       'soft-smoke': {
         // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.
         'soft-depth': { px: 2641, mean: 0.229 },
+        // GH-3507, 1 Jan 2027: one local load (Mac, SwiftShader), world view. PROVISIONAL: the smallest of three CI readings replaces it.
+        bloom: { px: 1619, mean: 0.6722 },
       },
       quiet: {
         // L1 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=environment, 3 fresh-page runs, bit-identical.
@@ -985,8 +987,6 @@ describe('BASELINES layerChecks', () => {
       // `baseline.ts`); Task 17's <1% spread was the force's animating units
       // and live fight, now out of frame.
       aftermath: {
-        // GH-3183, 25 Dec 2026: the positive bloom question, on the flash light at tick 300 (Mac, SwiftShader, 3 bit-identical runs).
-        bloom: { px: 51628, mean: 4.4411 },
         'height-blend': { px: 153643, mean: 8.4311 },
         decals: { px: 124019, mean: 6.2238 },
         // GH-2056: relief-read-signal.ts --layers=ground-wear, 3 fresh-page runs, bit-identical (SwiftShader; CI re-measures at the bless).
@@ -1437,7 +1437,7 @@ describe('capture keeps the alert feed out of shot (repaint drift since #488)', 
 });
 
 describe('the `bloom` zero check (GH-943 P1 T5)', () => {
-  const declared = ['quiet', 'open-ground', 'vehicle', 'kitted', 'fogged', 'graded'];
+  const declared = ['quiet', 'open-ground', 'vehicle', 'kitted', 'fogged', 'graded', 'aftermath'];
   it('is declared, once and as a ZERO check, on every gated quiet scenario, and on no other', () => {
     for (const id of Object.keys(BASELINES)) {
       const all = (BASELINES[id].layerChecks ?? []).filter((c) => c.layer === 'bloom');
@@ -1448,11 +1448,19 @@ describe('the `bloom` zero check (GH-943 P1 T5)', () => {
         expect(hits[0].holdHidden, id).toEqual(['glint']);
         expect(all.length, id).toBe(1);
       } else {
-        // GH-3183: `aftermath` carries the one POSITIVE bloom question and no zero check.
+        // GH-3507: `soft-smoke` carries the one POSITIVE bloom question and no zero check.
         expect(hits.length, id).toBe(0);
-        expect(all.length, id).toBe(id === 'aftermath' ? 1 : 0);
+        expect(all.length, id).toBe(id === 'soft-smoke' ? 1 : 0);
       }
     }
+  });
+  it('GH-3507: on `aftermath` it votes on the legacy arm alone, and a bright thing back in its frame fails it', () => {
+    const check = (BASELINES.aftermath.layerChecks ?? []).find((c) => c.layer === 'bloom');
+    if (!check) throw new Error('aftermath has no bloom check');
+    expect(check.arms).toEqual(['legacy']);
+    expect(votingFailures(evaluateLayerCheck(summary({}), check))).toEqual([]);
+    // CI's own reading of this frame while the sandbox's muzzle flashes were in it.
+    expect(votingFailures(evaluateLayerCheck(summary({ changedPixels: 974456, diffPixels: 10147, meanAbsChannelDelta: 2.3895 }), check)).length).toBeGreaterThan(0);
   });
   it('fails a frame the bloom moved by one pixel, and passes an unmoved one', () => {
     const check = (BASELINES.quiet.layerChecks ?? []).find((c) => c.layer === 'bloom');
@@ -1555,11 +1563,11 @@ describe('report-only layer checks (GH-2170)', () => {
       for (const c of spec.layerChecks ?? []) if (c.reportOnly !== undefined) expect(c.reportOnly, `${id}/${c.layer}`).toMatch(/three CI readings/);
     }
   });
-  it('GH-3183: `aftermath` alone asks the positive bloom question, voting, on the legacy arm, and a dead bloom fails it', () => {
+  it('GH-3507: `soft-smoke` alone asks the positive bloom question, voting, on the legacy arm, and a dead bloom fails it', () => {
     const found = Object.entries(BASELINES).flatMap(([id, spec]) => (spec.layerChecks ?? []).filter((c) => c.layer === 'bloom' && c.kind !== 'zero').map((c) => ({ id, c })));
-    expect(found.map((f) => f.id)).toEqual(['aftermath']);
+    expect(found.map((f) => f.id)).toEqual(['soft-smoke']);
     const c = found[0].c;
-    expect([c.minDiffPixels, c.minMeanAbsChannelDelta, c.reportOnly, c.holdHidden]).toEqual([17209, 1.4803, undefined, undefined]);
+    expect([c.minDiffPixels, c.minMeanAbsChannelDelta, c.reportOnly, c.holdHidden]).toEqual([539, 0.224, undefined, undefined]);
     expect(c.arms).toEqual(['legacy']);
     expect(votingFailures(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), c)).length).toBeGreaterThan(0);
   });

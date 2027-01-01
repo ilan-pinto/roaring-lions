@@ -59,7 +59,9 @@
  * sandbox force firing at tick 300, lighting the ground in the frame's
  * top-left corner -- and 0.69 with them hidden, so no decal and no pale lip
  * is near the limit. That is a finding for the lead, not a reason to move the
- * ceiling or the frame.
+ * ceiling or the frame. Since GH-3507 (1 Jan 2027) nobody fires in that
+ * scenario, so a red read here is something new; this census has not been run
+ * again since.
  *
  * ARMS (GH-943 P1 T5). `--gpu=legacy|webgl2|webgpu` (default `legacy`) reads the same census through the shipping renderer or
  * either node backend (`debugPreBloomLuminanceAsync`, which draws the bloom stage's INPUT node into a HalfFloat target and reads
