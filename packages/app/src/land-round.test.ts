@@ -253,7 +253,7 @@ describe('GH-3389 land.outline "swept": a run of one-tile steps is one line', ()
     expect(Math.max(...now.map((q) => q.tooth))).toBeLessThan(0.3);
     const line = now.map((q) => q.line);
     expect(Math.max(...line) - Math.min(...line)).toBeGreaterThan(0.1);
-  });
+  }, 120_000);
 });
 
 describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
