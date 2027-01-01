@@ -235,6 +235,18 @@ describe("GH-2910: an address's public matches today, read before the object in 
     expect(five.w.seen).toHaveLength(1);
     expect(five.w.meter.n).toBe(3);
   });
+  it("GH-3253, the order at the door: a day whose places are spent is told 'cap', not 'daily', when both hold", async () => {
+    const k = await keysOf('198.51.100.7');
+    const w = world();
+    const cookie = await cookieFor(w.db, await seedMember(w.db, 1), T0);
+    await setFlag(w.db, 'testers');
+    const row = (scope: string, key: string) => w.db.prepare('INSERT INTO rate_day (scope, key, day, n) VALUES (?1, ?2, ?3, 99)').bind(scope, key, TODAY).run();
+    await row('queue-ip', k.netKey);
+    expect(await refused(await w.ask({ cookie }))).toBe('daily');   // the address alone
+    await row('rooms', 'public');
+    expect(await refused(await w.ask({ cookie }))).toBe('cap');     // both
+    expect(w.seen).toHaveLength(0);
+  });
   it("an account made a second ago meets its address's count too: 6 today is closed{daily}, 5 is let in", async () => {
     const k = await keysOf('198.51.100.7');
     const fresh = { createdAt: T0 - 1000 };

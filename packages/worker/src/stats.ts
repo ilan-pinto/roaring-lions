@@ -9,6 +9,7 @@ import { FEEDBACK_HTML, FEEDBACK_PAGE_CSP } from './feedback-page';
 import { MEMBERS_HTML } from './members-page';
 import { fieldHealth } from './field-health';
 import { crashSummary } from './crash-ingest';
+import { onlinePlay } from './online-stats';
 import { handleFeedbackApi } from './feedback-triage';
 import { handleAdminApi } from './admin/api';
 import { SESSION_COOKIE, readCookie, verifySession, sessionCookieHeader, clearedSessionCookieHeader, passwordsMatch } from './auth';
@@ -525,6 +526,9 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
           } catch {
             return json({ error: 'unavailable' }, 503);
           }
+        case '/stats/api/online':
+          if (!env.ACCOUNTS) return json({ error: 'unavailable' }, 503);
+          return json(await onlinePlay(env.DB, env.ACCOUNTS, f.since));
         default:
           return new Response('Not found', { status: 404, headers: NO_STORE });
       }

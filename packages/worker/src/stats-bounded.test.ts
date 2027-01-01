@@ -7,9 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isTelemetryEvent, TELEMETRY_ORDER_VERBS } from '@lions/data/telemetry';
 import { CAMPAIGN_ORDER } from './campaign-order';
 import type { D1Like, D1Stmt } from './d1';
+import { DESYNC_READ_MAX, MATCH_READ_MAX, onlinePlay } from './online-stats';
 import { READ_MAX } from './recent-events';
 import { STATS_HTML } from './stats-page';
-import { ROWS_NOW, rowsOf, statsGet, storeOtherRows, storeRequests } from './stats-rows.test-helper';
+import { COUNT, MINUTE, ROWS_NOW, rowsOf, statsGet, storeOtherRows, storeRequests } from './stats-rows.test-helper';
 import { causesOf, GPU_FAMILIES, OTHER, UNIT_IDS } from './known-names';
 import { CRASHES_A_DAY, RUN_REQUESTS, totalRun, totalSlice } from './stat-day';
 import { openTestD1 } from './test-d1';
@@ -23,7 +24,31 @@ const HANDED_BYTES = 200_000;
 /** The ceilings, literal: 75 rows for each of the 2,500 a read may take, and 4 for a timeline. */
 const PAGE_CEILING = 187_500;
 const TIMELINE_CEILING = 10_000;
+/** 2,500 records and the count of them, the seats of the 601 handed over, the sorts, and 101 desyncs: 8,804 measured. */
+const ONLINE_CEILING = 8_900;
 const B = 'beit_sahwan_breach';
+
+/** Adds `n` match records of two seats each, a minute apart, and `desyncs` desync rows. Here, not in the helper: only `match/record.ts` may insert a record outside a test. */
+async function storeMatches(raw: { db: D1Like; accounts: D1Like }, n: number, desyncs: number): Promise<void> {
+  const had = (await raw.accounts.prepare('SELECT COUNT(*) AS n FROM match_record').first<{ n: number }>())?.n ?? 0;
+  const c = COUNT(`${had + 1}`, '?1');
+  const t0 = ROWS_NOW - 60 * 86_400_000;
+  await raw.accounts
+    .prepare(`${c} INSERT INTO match_record (code, started_at, ended_at, map, matchup, win_mode, kit, reason, winner_seat, ticks, build, agreed) SELECT 'c' || i, CAST(?2 AS INTEGER) + i * ${MINUTE}, CAST(?2 AS INTEGER) + i * ${MINUTE} + 5, 'm' || (i % 9), 'kdf-sarim', NULL, 'k', 'surrender', 0, 6000, 'b', 1 FROM c`)
+    .bind(n, t0)
+    .run();
+  for (const seat of [0, 1]) {
+    await raw.accounts
+      .prepare(`${c} INSERT INTO match_seat (code, started_at, seat, member_id, kind, side, bot_label) SELECT 'c' || i, CAST(?2 AS INTEGER) + i * ${MINUTE}, ${seat}, NULL, 'guest', 'kdf', NULL FROM c`)
+      .bind(n, t0)
+      .run();
+  }
+  const hadLost = (await raw.db.prepare('SELECT COUNT(*) AS n FROM match_desync').first<{ n: number }>())?.n ?? 0;
+  await raw.db
+    .prepare(`${COUNT(`${hadLost + 1}`, '?1')} INSERT INTO match_desync (code, tick, hash_a, hash_b, config, frames, frame_count, created_at) SELECT 'd' || i, 20, 1, 2, '{}', '{}', 1, CAST(?2 AS INTEGER) + i * ${MINUTE} FROM c`)
+    .bind(desyncs, t0)
+    .run();
+}
 
 describe('rows read by one open of /stats, every table past the bound', () => {
   let d1: RowD1;
@@ -33,7 +58,7 @@ describe('rows read by one open of /stats, every table past the bound', () => {
   afterAll(() => d1.close());
 
   it('counts every panel the page asks for', () => {
-    expect([...PANELS].sort()).toEqual(['accounts', 'crashes', 'feedback/count', 'funnel', 'health', 'loadouts', 'missions', 'per-day', 'reach', 'summary', 'testers']);
+    expect([...PANELS].sort()).toEqual(['accounts', 'crashes', 'feedback/count', 'funnel', 'health', 'loadouts', 'missions', 'online', 'per-day', 'reach', 'summary', 'testers']);
   });
 
   it('the legacy table alone: under the ceiling, and not a row more when more is stored', async () => {
@@ -52,6 +77,20 @@ describe('rows read by one open of /stats, every table past the bound', () => {
     const twice = await rowsOf(d1, PANELS);
     expect(twice.by).toEqual(once.by);
     expect(twice.read, twice.log.join('\n')).toBeLessThanOrEqual(PAGE_CEILING);
+  }, 60_000);
+
+  it('the Online panel: under its own ceiling, and not a row more when more matches and desyncs are stored', async () => {
+    await storeMatches(d1.raw, MATCH_READ_MAX + 500, DESYNC_READ_MAX + 50);
+    const once = await rowsOf(d1, ['online']);
+    await storeMatches(d1.raw, MATCH_READ_MAX, DESYNC_READ_MAX);
+    const twice = await rowsOf(d1, ['online']);
+    expect(twice.read).toBe(once.read);
+    expect(twice.read, twice.log.join('\n')).toBeLessThanOrEqual(ONLINE_CEILING);
+    expect((await rowsOf(d1, ['online'], 'range=7d')).read).toBeLessThanOrEqual(ONLINE_CEILING);
+    // A range that holds none of the matches read asks for the count by itself.
+    const day = await d1.measure(() => onlinePlay(d1.db, d1.accounts, ROWS_NOW + 86_400_000));
+    expect([day.value.matches, day.value.capped, day.log.length]).toEqual([0, true, 3]);
+    expect(day.read, day.log.join('\n')).toBeLessThanOrEqual(ONLINE_CEILING);
   }, 60_000);
 
   it('a filter that matches little, or nothing, reads no further back to fill itself', async () => {
@@ -235,7 +274,7 @@ describe('the stored daily totals: rows of one slice and of one day', () => {
     try {
       await storeRequests(own.raw.db, 30, 3);
       // The database's size, which `reach` carries, falls when the two tables are dropped: it is not one of the totals.
-      const answers = () => Promise.all(PANELS.map(async (p) => [p, (await (await statsGet(own.db, `${p}?range=all`)).text()).replace(/"dbBytes":\d+/, '"dbBytes":0')]));
+      const answers = () => Promise.all(PANELS.map(async (p) => [p, (await (await statsGet(own.db, `${p}?range=all`, own.accounts)).text()).replace(/"dbBytes":\d+/, '"dbBytes":0')]));
       const before = await answers();
       await own.raw.db.prepare('DROP TABLE stat_day').run();
       await own.raw.db.prepare('DROP TABLE stat_cursor').run();
@@ -295,7 +334,8 @@ describe('what the Worker is handed, and what it answers, whatever names the eve
     }
     return db;
   };
-  const panels = PANELS.filter((p) => !['accounts', 'crashes', 'feedback/count'].includes(p));
+  // `online` holds no name and needs the accounts database: its own test is below.
+  const panels = PANELS.filter((p) => !['accounts', 'crashes', 'feedback/count', 'online'].includes(p));
   const open = async (db: D1Like) => {
     for (const p of panels) {
       const got = { rows: 0, bytes: 0 };
@@ -314,6 +354,21 @@ describe('what the Worker is handed, and what it answers, whatever names the eve
     await storeFullDays(db);
     await open(db);
   }, 120_000);
+
+  it('the Online panel, with more matches and desyncs stored than it reads', async () => {
+    const own = await openRowD1();
+    try {
+      await storeMatches(own.raw, MATCH_READ_MAX + 1, DESYNC_READ_MAX + 1);
+      const got = { rows: 0, bytes: 0 };
+      const answer = await statsGet(handed(own.raw.db, got), 'online?range=all', handed(own.raw.accounts, got));
+      expect(answer.status).toBe(200);
+      expect(got.rows, '601 matches and 101 desyncs').toBe(702);
+      expect(got.bytes).toBeLessThanOrEqual(HANDED_BYTES);
+      expect((await answer.text()).length).toBeLessThanOrEqual(HANDED_BYTES);
+    } finally {
+      await own.close();
+    }
+  }, 60_000);
 
   it('a run of the hourly job: two rows a slice, and under 1 kB in all', async () => {
     const db = await fill('units');

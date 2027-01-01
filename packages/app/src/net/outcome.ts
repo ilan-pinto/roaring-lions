@@ -14,7 +14,7 @@
  * ending (`over`) is no result of its own -- the panel is already up.
  */
 import { FLAG_BACKSTOP_MINUTES, units, type ResolvedDoctrine } from '@lions/data';
-import { endingLoser, flagSetupRoom, matchCapTicks, matchCapTicksOf, type MatchConfig, type OverResult, type Seat, type WinMode } from '@lions/net';
+import { endingLoser, flagSetupRoom, matchCapTicks, matchCapTicksOf, type MatchConfig, type OverResult, type Seat, type TransportStatus, type WinMode } from '@lions/net';
 import { isHashTick } from './frame-run';
 import { priceUnder } from '../doctrine-prepass';
 
@@ -429,6 +429,19 @@ export function roomEndingOutcome(
   if (loser !== null && (reason === 'surrender' || reason === 'left' || reason === 'forfeit')) return { kind: 'won', side: opponentOf(sideOfSeat(loser)), by: reason };
   if (reason === 'left') return { kind: 'won', side: viewer, by: 'left' };
   return null;
+}
+
+/** A versus match that ended with no result for this seat to show. `desync`: the two games disagreed, `tick` where it was found.
+ *  `void`: the room stopped the match (both seats dropped at once, or it could store no more). `closed`: the room is gone. That last one
+ *  is NOT "nobody won": a seat that was away while its match was forfeited, and comes back after the room was wiped, is told the same
+ *  `expired` as a seat whose room really ran out, so its words must not promise that nobody lost. */
+export type NoResult = { why: 'desync'; tick: number } | { why: 'void' } | { why: 'closed' };
+
+/** The no-result a room's status says, or null while the match can still have one. Asked only once `matchResult` has said nothing. */
+export function noResultOf(s: TransportStatus): NoResult | null {
+  if (s.kind === 'desync') return { why: 'desync', tick: s.tick };
+  if (s.kind !== 'closed') return null;
+  return s.reason === 'void' ? { why: 'void' } : s.reason === 'expired' ? { why: 'closed' } : null;
 }
 
 /** What the panel shows after a frame's stepping, or null to keep going

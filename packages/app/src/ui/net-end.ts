@@ -10,20 +10,24 @@
 import type { ReportState } from '../feedback/report-once';
 import { t } from '../i18n/t';
 import type { Faction } from '@lions/net';
-import type { MatchResult } from '../net/outcome';
+import type { MatchResult, NoResult } from '../net/outcome';
 import type { PointsView } from '../net/points-view';
 import type { MatchScore } from '../net/scoreboard';
 import type { Disposer } from '../shell/router';
 import { mountEndPanel } from './end-panel';
 import { amount, scoreTable, type ScoreNames } from './net-score';
 import { focusTrap } from './focus-trap';
+import { matchClock } from './net-status';
 import { screenFoot } from './foot';
-import { panel } from './panel';
+import { panel, type Panel } from './panel';
 import { symbolLabel } from './symbol';
 
 export interface NetEndDeps {
+  /** The main button. In a public match (`publicMatch`) it is "Find another opponent"; in a room between friends, "Play again". */
   again(): void;
   menu(): void;
+  /** The match came from the public queue. */
+  publicMatch?: boolean;
   /** GH-2062: open the replay viewer on this match. Absent when the match was not recorded whole (a rejoin), and then no button is drawn. */
   replay?(): void;
   /** GH-2911: Report the other player. Present only for a PUBLIC match (`net/report-target.ts`); absent, no button is drawn. The
@@ -71,7 +75,6 @@ export function netEndReason(o: MatchResult, viewer: 0 | 1): string {
 
 /** Mounts the panel on `host`; the disposer removes it and releases its focus trap. */
 export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, deps: NetEndDeps): Disposer {
-  let unwatchReport: (() => void) | null = null;
   const verdict = verdictOf(o, viewer);
   const p = panel({ rank: 'mission', title: t('versus.end.title', { verdict }), mark: true });
   p.el.classList.add('rl-net-end');
@@ -96,6 +99,25 @@ export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, dep
   }
   if (deps.score !== undefined) p.body.appendChild(scoreTable(deps.score.score, viewer, deps.score.names, { remaining: true }));
 
+  return finish(host, p, deps);
+}
+
+/** A match that ended with no result (`NoResult`), on the same panel: what happened, in a sentence, and the same ways out. No score and
+ *  no replay: nothing on it counted. `problem` reports a desync (the status line's Report, whose line this panel replaces). */
+export function showNoResult(host: HTMLElement, o: NoResult, code: string, deps: Omit<NetEndDeps, 'replay' | 'score' | 'points' | 'factions'> & { problem?(): void }): Disposer {
+  const p = panel({ rank: 'mission', title: t('versus.end.none.title', { why: o.why }), mark: true });
+  p.el.classList.add('rl-net-end');
+  p.el.dataset.result = 'none';
+  const reason = document.createElement('p');
+  reason.className = 'rl-net-end__reason';
+  reason.textContent = o.why === 'desync' ? t('versus.end.none.desync', { time: matchClock(o.tick), code }) : t(`versus.end.none.${o.why}`);
+  p.body.appendChild(reason);
+  return finish(host, p, deps, o.why === 'desync' ? deps.problem : undefined);
+}
+
+/** The panel's foot, its mounting and its disposer, shared by a result and a match with none. */
+function finish(host: HTMLElement, p: Panel, deps: NetEndDeps, problem?: () => void): Disposer {
+  let unwatchReport: (() => void) | null = null;
   const foot = screenFoot();
   const menu = document.createElement('button');
   menu.type = 'button';
@@ -108,7 +130,7 @@ export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, dep
   again.type = 'button';
   again.className = 'rl-btn';
   again.dataset.act = 'again';
-  again.textContent = t('versus.end.again');
+  again.textContent = t(deps.publicMatch === true ? 'versus.end.find' : 'versus.end.again');
   again.addEventListener('click', () => deps.again());
   foot.start.append(menu);
   if (deps.report !== undefined) {
@@ -128,6 +150,15 @@ export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, dep
       if (state?.busy() !== true) open();
     });
     foot.start.append(report);
+  }
+  if (problem !== undefined) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'rl-btn';
+    b.dataset.act = 'problem';
+    b.textContent = t('versus.end.problem');
+    b.addEventListener('click', () => problem());
+    foot.start.append(b);
   }
   if (deps.replay !== undefined) {
     const replay = document.createElement('button');

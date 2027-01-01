@@ -46,6 +46,7 @@ const PINS: Record<string, Pin> = {
   'GET health': ONE(200, 5, 5),
   'GET crashes': ONE(200, 3, 3), // the two reads, and where the newest reports end
   'GET timeline': ONE(200, 1, 1),
+  'GET online': ONE(200, 3, 3), // the match records, their count when none is in the range (as here), then the desyncs
   'POST members/blank': ONE(200, 1, 1),
   'POST bots/blank': ONE(404, 1, 1), // the same one UPDATE ... RETURNING whether or not a seat matches
   'GET feedback': ONE(200, 5, 5),
@@ -159,7 +160,7 @@ const POSTS = (get: string, post: string): Partial<Record<Method, string>> => ({
  * goes red as surely as a new path does.
  */
 const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
-  ...Object.fromEntries(['reach', 'summary', 'per-day', 'funnel', 'missions', 'testers', 'timeline', 'accounts', 'loadouts', 'health', 'crashes'].map((p) => [p, ANY(`GET ${p}`)])), // the dashboard's switch ignores the method
+  ...Object.fromEntries(['reach', 'summary', 'per-day', 'funnel', 'missions', 'testers', 'timeline', 'accounts', 'loadouts', 'health', 'crashes', 'online'].map((p) => [p, ANY(`GET ${p}`)])), // the dashboard's switch ignores the method
   'members/blank': { POST: 'POST members/blank' },
   'bots/blank': { POST: 'POST bots/blank' },
   members: {},

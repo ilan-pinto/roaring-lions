@@ -1,0 +1,10 @@
+{
+  "units": [],
+  "rules": [
+    "The first match you miss in a day no longer makes you wait before you search again."
+  ],
+  "fixes": [
+    "An online match that ends with no result now says why.",
+    "The search for an opponent now says that players on the same internet connection aren't matched, and offers a room instead."
+  ]
+}

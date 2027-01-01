@@ -20,9 +20,10 @@ const PANELS = [
   '/stats/api/accounts',
   '/stats/api/loadouts',
   '/stats/api/health',
+  '/stats/api/online',
 ];
 
-const env = (db: D1Like): Env => ({ DB: db, ASSETS: { fetch: async () => new Response('') }, STATS_PASSWORD: SECRET });
+const env = (db: D1Like): Env => ({ DB: db, ACCOUNTS: db, ASSETS: { fetch: async () => new Response('') }, STATS_PASSWORD: SECRET });
 /** A database whose prepare throws, as a binding that has gone away does. */
 const throwingPrepare = { prepare: () => { throw new Error('D1_ERROR: storage'); } } as unknown as D1Like;
 /** A database that prepares, then rejects the read, as a D1 timeout does. */
