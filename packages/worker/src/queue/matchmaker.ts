@@ -22,7 +22,7 @@
 import type { Env } from '../d1';
 import type { DurableStateLike, HibernatingSocket, UpgradeInit } from '../do-types';
 import { dayOf, DAY_MS } from '../rate-day';
-import type { Matchup } from '@lions/net';
+import { QUEUE_COUNT_CAP, type Matchup } from '@lions/net';
 import { roomsOf } from '../match/routes';
 import { publicRoomState, type PublicRoomState } from './state';
 import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
@@ -31,7 +31,7 @@ import { readCasualMode, type CasualMode } from './casual-mode';
 import { cryptoRandom, mintCode } from '../match/code';
 import { mintRoom, MINT_CALLS } from './mint';
 import { IO_TIMEOUT_MS, withTimeout } from './timeout';
-import { nextClockChange, pickPair, type Cand } from './pairing';
+import { nextClockChange, pickPair, type Cand, sameNet } from './pairing';
 import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type ServerMsg, type Side } from './protocol';
 import { QueueStore, type OfferRow } from './store';
 import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './contract';
@@ -58,7 +58,11 @@ const POLICY_CLOSE = 1008;
 const ROOM_STARTED = 1;
 const ROOM_NOT_STARTED = 2;
 
-interface Queued { build: string; sides: Side[]; maps: CasualMap[]; at: number; newcomer: boolean; last?: string; stage: number }
+interface Queued { build: string; sides: Side[]; maps: CasualMap[]; at: number; newcomer: boolean; last?: string; stage: number;
+  /** The count of other searchers this entry was last told (`tellCounts`). */
+  told?: number;
+  /** Its page can read the reason `missed` (the join's own word). */
+  missed?: true }
 /** An open offer. `map`, `matchup` and `seat` are the draw (pairing's), kept so the mint reads them back and draws nothing. */
 interface Offered { id: string; deadline: number; accepted: boolean; map: CasualMap; matchup: Matchup; seat: 0 | 1 }
 /** A socket's attachment: the whole of an entry. */
@@ -87,6 +91,8 @@ export interface MatchmakerOptions {
 }
 
 interface Entry { ws: HibernatingSocket; att: Att }
+/** The entry's connection, as `sameNet` compares it. */
+const netOf = (e: Entry): Pick<Cand, 'net' | 'netPrev'> => ({ net: e.att.head.netKey, ...(e.att.head.netPrev === undefined ? {} : { netPrev: e.att.head.netPrev }) });
 /** One wake's allowance: when it must be over and how many outside calls it has made. */
 /** One wake's bounds, and the switch's reading this wake (GH-2877: `open` and `testers` re-check a mint differently). */
 interface Wake { end: number; calls: number; mode: CasualMode }
@@ -183,41 +189,45 @@ export class Matchmaker {
    *  The partner is released HERE, as a decline releases it, not at the next settle: that one can wait behind a mint, and a partner
    *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read).
    *  Two cases are not a dodge (GH-2713). Past the deadline the offer has lapsed, whether or not a settle has run yet: this is that
-   *  settle's lapse, early (an entry that did not accept takes the decline cooldown, one that did is requeued with its wait), and the
-   *  cooldown's end is returned. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
+   *  settle's lapse, early (an entry that did not accept has missed it, `QueueStore.miss`; one that did is requeued with its wait):
+   *  `'missed'` for the day's first miss, which is free, else the cooldown's end. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
    *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` when the wait was voided and the dodge was
    *  free, and the cooldown's end when it was not.
    *  A room being minted for this member is never a lapse, whatever the clock says (the settle that lapses offers has already run,
    *  and both seats accepted): closing then is a dodge (the steward's Opus read of PR 2716, F1). */
-  private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | number {
+  private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | 'missed' | number {
     const o = att?.offer;
     if (att === null || o === undefined) return 'none';
     const rest = this.entries().filter((p) => p.ws !== ws);
     if (o.deadline <= now && !this.minting.has(att.h)) {
       this.lapseOffer(o.id, now, rest);
       if (o.accepted) return 'none';
-      return this.store.setCooldown(att.h, now);
+      const missed = this.store.miss(att.h, now);
+      return missed > 0 ? missed : 'missed';
     }
     if (!rest.some((p) => p.att.offer?.id === o.id)) return 'none';
     const until = this.store.dodge(att.h, now);
     this.cancelOffer(o.id, ws);
     return until > 0 ? until : 'dodge';
   }
-  /** The lapse of one offer, over `among`: an entry that accepted is requeued with its wait kept; one that did not is closed with the
-   *  decline cooldown. */
+  /** The lapse of one offer, over `among`: an entry that accepted is requeued with its wait kept; one that did not is closed: its
+   *  day's first miss is free (`missed`, GH-2250), any other takes the decline cooldown. */
   private lapseOffer(id: string, now: number, among: Entry[]): void {
     for (const p of among) {
       if (p.att.offer?.id !== id) continue;
       if (p.att.offer.accepted) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } else {
-        this.closeWith(p, 'cooldown', this.store.setCooldown(p.att.h, now));
+        const until = this.store.miss(p.att.h, now);
+        if (until > 0) this.closeWith(p, 'cooldown', until); else this.closeWith(p, 'missed');
       }
     }
   }
-  /** Closes an entry for `reason`, unless `dodged` just lapsed its offer: then the client is told the cooldown it took. */
+  /** Closes an entry for `reason`, unless `dodged` just lapsed its offer: then the client is told so, and the cooldown it took. */
   private closeAfter(e: Entry, d: ReturnType<Matchmaker['dodged']>, reason: ClosedReason): void {
-    if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, reason);
+    if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, d === 'missed' ? 'missed' : reason);
   }
-  private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
+  private closeWith(e: Entry, why: ClosedReason, until?: number): void {
+    // An older page takes a reason it does not know for a lost connection: a free miss is told to it as a cooldown that is already over.
+    const reason = why === 'missed' && e.att.q?.missed !== true ? 'cooldown' : why;
     const ms = reason === 'cooldown' && until !== undefined ? { ms: Math.max(0, until - this.nowFn()) } : {};
     send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }), ...ms });
     shut(e.ws, 1000, reason);
@@ -248,7 +258,7 @@ export class Matchmaker {
       case 'decline': await this.decline(e, now); return;
       case 'leave': {
         const d = this.dodged(e.att, e.ws, now);
-        if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else shut(e.ws, 1000, 'left');
+        if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else if (d === 'missed') this.closeWith(e, 'missed'); else shut(e.ws, 1000, 'left');
         await this.settleSoon();
         return;
       }
@@ -327,14 +337,17 @@ export class Matchmaker {
       // GH-2713: the replaced entry's offer had lapsed unanswered: it is closed as the settle would close it, and this join is refused.
       // GH-2763: so is a replace that is the member's second dodge inside the hour: both entries are told the cooldown it took.
       if (typeof d === 'number') { this.closeWith(o, 'cooldown', d); this.closeWith(e, 'cooldown', d); return; }
-      if (d === 'dodge') { at = now; waitToken = undefined; }
-      this.closeWith(o, 'replaced');
+      // GH-2250: a free miss is no refusal: this join IS the member searching again, from the back of the queue.
+      if (d === 'dodge' || d === 'missed') { at = now; waitToken = undefined; }
+      this.closeWith(o, d === 'missed' ? 'missed' : 'replaced');
     }
     const last = lastRoom?.opponent;
-    e.att.q = { build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
+    const elsewhere = others.filter((o) => o.att.q !== undefined && o.att.h !== e.att.h && !sameNet(netOf(o), netOf(e)));
+    const waiting = elsewhere.length + 1;
+    const told = Math.min(elsewhere.length, QUEUE_COUNT_CAP);
+    e.att.q = { told, build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }), ...(msg.missed === true ? { missed: true as const } : {}) };
     this.save(e);
-    const waiting = others.filter((o) => o.att.q !== undefined).length + 1;
-    send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many', ...(waitToken === undefined ? {} : { requeue: waitToken }) });
+    send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many', others: told, ...(waitToken === undefined ? {} : { requeue: waitToken }) });
     await this.settleSoon();
   }
 
@@ -358,6 +371,33 @@ export class Matchmaker {
     }
   }
 
+  /** Tells each searcher how many others are in the search, only when its own number changed. A push over the socket it already holds: no
+   *  request, no timer and no row. Players on its own connection are left out: it is not matched with them (`sameNet`). The number
+   *  stops at `QUEUE_COUNT_CAP`, so a player with that many others is told nothing more. A player with an offer open is still counted
+   *  (either may come back) and is told once it does. */
+  private tellCounts(): void {
+    const searching = this.entries().filter((e) => e.att.q !== undefined);
+    const nets = searching.map(netOf);
+    /** One count a connection: everyone on it has the same. */
+    const counted = new Map<string, number>();
+    for (const e of searching) {
+      const q = e.att.q;
+      if (q === undefined || e.att.offer !== undefined) continue;
+      const own = netOf(e);
+      const key = `${own.net} ${own.netPrev ?? ''}`;
+      let n = counted.get(key);
+      if (n === undefined) {
+        n = 0;
+        for (const net of nets) if (!sameNet(net, own) && ++n === QUEUE_COUNT_CAP) break;
+        counted.set(key, n);
+      }
+      if (q.told === n) continue;
+      q.told = n;
+      this.save(e);
+      send(e.ws, { t: 'count', others: n });
+    }
+  }
+
   // --- the wake -----------------------------------------------------------------------------------------------------
 
   /** Serialises wakes: two accepts that land together must not both mint. */
@@ -368,7 +408,7 @@ export class Matchmaker {
 
   private cand(e: Entry): Cand {
     const q = e.att.q as Queued;
-    return { id: e.att.h, net: e.att.head.netKey, ...(e.att.head.netPrev === undefined ? {} : { netPrev: e.att.head.netPrev }), band: e.att.head.band, newcomer: q.newcomer, build: q.build, sides: q.sides, maps: q.maps, at: q.at, ...(q.last === undefined ? {} : { last: q.last }) };
+    return { id: e.att.h, ...netOf(e), band: e.att.head.band, newcomer: q.newcomer, build: q.build, sides: q.sides, maps: q.maps, at: q.at, ...(q.last === undefined ? {} : { last: q.last }) };
   }
 
   private async settle(fromAlarm: boolean): Promise<void> {
@@ -417,6 +457,9 @@ export class Matchmaker {
       }
     }
 
+    // The count, before the mint: a mint may wait on the network, and the players still searching should not.
+    this.tellCounts();
+
     // 4. Mint, at most `mintsPerWake`. The switch is re-read ONCE a wake (uncached); closed, or unreadable, drains the queue.
     const ready = this.readyOffers(all);
     if (ready.length > 0 || (fromAlarm && all.some((e) => e.att.q !== undefined))) {
@@ -443,6 +486,7 @@ export class Matchmaker {
     }
     const polledMore = await this.pollDue(now, wake);
     const overflow = ready.length > minted || polledMore;
+    if (minted > 0) this.tellCounts();   // a minted pair has left
 
     if (fromAlarm) this.store.sweep(now);
     await this.arm(now, overflow);

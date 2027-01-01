@@ -183,7 +183,7 @@ export async function cookieFor(db: D1Like, memberId: string, now: number): Prom
   return `${SESSION_COOKIE}=${s.token}`;
 }
 
-export interface JoinOpts { lockKeys?: string[]; sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; netPrev?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
+export interface JoinOpts { old?: boolean; lockKeys?: string[]; sides?: Side[]; maps?: CasualMap[]; build?: string; requeue?: string; net?: string; netPrev?: string; newcomer?: boolean; band?: number; tester?: boolean; wins?: number }
 
 /** One whole object under test: a real `Matchmaker` over a SQLite storage, a real ACCOUNTS schema, a fake relay and a hand-driven clock. */
 export async function makeQueue(o: { wall?: () => number; signRequeue?: MatchmakerOptions['signRequeue']; db?: D1Like; rooms?: ReturnType<typeof fakeRooms>; seed?: number; ticketSecret?: string; flag?: string; env?: Partial<Env> } = {}) {
@@ -221,7 +221,7 @@ export async function makeQueue(o: { wall?: () => number; signRequeue?: Matchmak
   const send = async (ws: FakeSocket, msg: unknown): Promise<void> => { await mm.webSocketMessage(ws as unknown as WebSocket, JSON.stringify(msg)); };
   const join = async (who: number, j: JoinOpts = {}) => {
     const c = await connect(who, j);
-    await send(c.ws, { t: 'join', build: j.build ?? 'b1', sides: j.sides ?? ['kdf'], maps: j.maps ?? ['beit_sahwan_outskirts'], ...(j.requeue === undefined ? {} : { requeue: j.requeue }) });
+    await send(c.ws, { t: 'join', build: j.build ?? 'b1', sides: j.sides ?? ['kdf'], maps: j.maps ?? ['beit_sahwan_outskirts'], ...(j.old === true ? {} : { missed: true }), ...(j.requeue === undefined ? {} : { requeue: j.requeue }) });
     return c;
   };
   /** Advances the clock, fires the due in-memory timers and, if the alarm is due, the alarm. */

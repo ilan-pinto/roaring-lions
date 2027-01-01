@@ -41,7 +41,8 @@ import {
   ANTI_TILE_SKEW_Y,
   ANTI_TILE_SLOT_SALT,
 } from './anti-tile';
-import { LAND_EARTH_CUT_HI, LAND_EARTH_CUT_LO, LAND_EARTH_TONE, LAND_JOINT_TONE, LAND_KEY } from './land-field';
+import { LAND_EARTH_CUT_HI, LAND_EARTH_CUT_LO, LAND_EARTH_TONE, LAND_JOINT_TONE, LAND_KEY, LAND_LIME_KEY } from './land-field';
+import { LIME_JOINT_HI, LIME_JOINT_LO } from './pasture';
 import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_KEY_SUFFIX, T2_NO_HEIGHT, T2_SOIL_LO, T2_SOIL_HI, T2_SOIL_SOFT_HI, T2_SOIL_SOFT_LO, T2_SOIL_SOFT_KEY, T2_SOIL_SOFT_SHARE, T2_SOIL_TONE } from './terrain2';
 import {
   RELIEF_ALBEDO_GLSL,
@@ -1082,6 +1083,9 @@ vec4 rlAntiTile4(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, vec3 mean, int salt) 
  */
 export const LAND_HEADER_GLSL = 'uniform sampler2D uLand;\nuniform float uLandEarthTone; uniform vec3 uLandDustTone; uniform float uLandDust;\n';
 
+/** GH-3392 (`land.ground: "pasture"`): the stone's tone and its joints' (each `rgb` linear, `a` the strength). */
+export const LIME_HEADER_GLSL = 'uniform vec4 uLandRock; uniform vec4 uLandJoint;\n';
+
 /** The three places a soft terrain2 blend reads its soil mask from the macro field, whole, as the land program replaces them. */
 const SOIL_READ_SKIP = `float rlAtSoil = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;\n`;
 const SOIL_READ_CUT = `float rlSoilM = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;\n`;
@@ -1171,7 +1175,7 @@ function spliceOnce(src: string, from: string, to: string, what: string): string
  * `TERRAIN2_WEIGHTS`, the road takes the soil weight down like the others, the soil's tone is mixed in, and its texture term joins
  * the albedo sum. Every anchor must be found exactly once.
  */
-export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = false, land = false): string {
+export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = false, land = false, lime = false): string {
   let out = blend;
   PLAIN_TAPS.forEach(([local, stem], slot) => {
     const plain = `vec3 ${local} = texture2D(u${stem}, vGroundUv / u${stem}Tiles).rgb / u${stem}Mean;`;
@@ -1290,6 +1294,27 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = 
       );
       out = spliceOnce(out, `vec3 rlF${slot} = mix(vec3(1.0), rl${stem}, u${stem}Strength);\n`, `vec3 rlF${slot} = rlF0;\n`, `${stem} grain`);
     }
+  }
+  if (lime) {
+    if (!land) throw new Error('terrain2BlendGlsl: the limestone needs the land field');
+    // GH-3392: limestone through the grass. The field's fourth byte hands open ground's weight to the ROCK slot before the
+    // height blend, so the grass closes over the stone's low places and leaves its high ones bare: the edge is the stone's own
+    // relief and no painted line. The stone takes its tone after the hollows', with earth in its lowest places.
+    out = spliceOnce(out, 'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;\n', 'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;\nrlAtW[1] += rlAtTop * rlAtA.r * rlAtLand.a;\n', 'limestone skip');
+    out = spliceOnce(
+      out,
+      'rlW1 -= rlPocket;\nrlW5 += rlPocket;\n',
+      'rlW1 -= rlPocket;\nrlW5 += rlPocket;\nfloat rlLime = rlW0 * rlAtLand.a * rlTop;\nrlW0 -= rlLime;\nrlW1 += rlLime;\nrlLime /= max(rlW1, 1e-4);\n',
+      'limestone move'
+    );
+    const dust = 'diffuseColor.rgb = mix(diffuseColor.rgb, uLandDustTone, uLandDust * rlAtLand.g * rlTop * (1.0 - rlRoadSurf));';
+    out = spliceOnce(
+      out,
+      dust,
+      `${dust}\nfloat rlJoint = uLandJoint.a * (1.0 - smoothstep(${LIME_JOINT_LO.toFixed(3)}, ${LIME_JOINT_HI.toFixed(3)}, rlRockH.a));\n` +
+        'diffuseColor.rgb = mix(diffuseColor.rgb, mix(uLandRock.rgb, uLandJoint.rgb, rlJoint), uLandRock.a * rlLime * rlW1);',
+      'limestone tone'
+    );
   }
   return out;
 }
@@ -1703,6 +1728,10 @@ function glitterUniforms(): Record<string, THREE.IUniform> {
  */
 /** GH-3187 (`land.ground`): the land field (an empty pixel until `ThreeRenderer` binds the map's). Added to the record
  *  only on a land ground. */
+function limeUniforms(): Record<string, THREE.IUniform> {
+  return { uLandRock: { value: new THREE.Vector4(1, 1, 1, 0) }, uLandJoint: { value: new THREE.Vector4(1, 1, 1, 0) } };
+}
+
 function landUniforms(): Record<string, THREE.IUniform> {
   return {
     uLand: { value: neutralLand() },
@@ -1719,8 +1748,12 @@ function landUniforms(): Record<string, THREE.IUniform> {
  */
 export function setLandTones(
   uniforms: Record<string, THREE.IUniform>,
-  tones: { earthStrength?: number; landDust?: string; landDustStrength?: number }
+  tones: { earthStrength?: number; landDust?: string; landDustStrength?: number; landRock?: string; landRockStrength?: number; landJoint?: string; landJointStrength?: number }
 ): void {
+  // GH-3392: a program without the limestone has neither uniform.
+  for (const [name, tone, strength] of [['uLandRock', tones.landRock, tones.landRockStrength], ['uLandJoint', tones.landJoint, tones.landJointStrength]] as const) {
+    if (uniforms[name] !== undefined && tone !== undefined) (uniforms[name].value as THREE.Vector4).set(...(hexToLinear(tone) as [number, number, number]), strength ?? 0);
+  }
   (uniforms.uLandEarthTone as THREE.IUniform).value = tones.earthStrength ?? LAND_EARTH_TONE;
   if (tones.landDust !== undefined) ((uniforms.uLandDustTone as THREE.IUniform).value as THREE.Vector3).fromArray(hexToLinear(tones.landDust));
   (uniforms.uLandDust as THREE.IUniform).value = tones.landDust === undefined ? 0 : (tones.landDustStrength ?? 0);
@@ -1769,8 +1802,10 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
   /** GH-3187 (`land.ground`): the land field (`land-field.ts`). A soft terrain2 ground only; false is the soft
    *  program byte for byte. */
   readonly land: boolean;
+  /** GH-3392: the land ground whose field also carries limestone (`land.ground: "pasture"`). */
+  readonly limestone: boolean;
 
-  constructor(options: { wet?: boolean; wetProgram?: WetProgram; antiTile?: boolean; terrain2?: boolean; soilSoft?: boolean; land?: boolean } = {}) {
+  constructor(options: { wet?: boolean; wetProgram?: WetProgram; antiTile?: boolean; terrain2?: boolean; soilSoft?: boolean; land?: boolean; limestone?: boolean } = {}) {
     // DoubleSide: a heightfield patch turns its back on this camera past
     // ~3.2 levels per tile of slope; measured 0 back faces on every shipped
     // map, but qarn_hadid clears the threshold by a dot product of 0.00001.
@@ -1790,9 +1825,11 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
     this.terrain2 = options.terrain2 === true;
     this.soilSoft = this.terrain2 && options.soilSoft === true;
     this.land = this.soilSoft && options.land === true;
+    this.limestone = this.land && options.limestone === true;
     this.uniforms = this.wet ? { ...groundUniforms(), ...wetUniforms(), ...(this.wetProgram.glitter ? glitterUniforms() : {}) } : groundUniforms();
     if (this.terrain2) Object.assign(this.uniforms, terrain2Uniforms());
     if (this.land) Object.assign(this.uniforms, landUniforms());
+    if (this.limestone) Object.assign(this.uniforms, limeUniforms());
     if (this.wet) this.defines = { ...(this.defines ?? {}), [THEME_WET_DEFINE]: '' };
     this.onBeforeCompile = (shader) => {
       for (const [name, uniform] of Object.entries(this.uniforms)) shader.uniforms[name] = uniform;
@@ -1819,10 +1856,11 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
       const t2 = this.terrain2;
       const soft = this.soilSoft;
       const land = this.land;
+      const lime = this.limestone;
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti || t2 ? ANTI_TILE_HEADER_GLSL : ''}${t2 ? TERRAIN2_HEADER_GLSL : ''}${land ? LAND_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
+          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti || t2 ? ANTI_TILE_HEADER_GLSL : ''}${t2 ? TERRAIN2_HEADER_GLSL : ''}${land ? LAND_HEADER_GLSL : ''}${lime ? LIME_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -1830,7 +1868,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
         )
         .replace(
           '#include <color_fragment>',
-          `#include <color_fragment>\n${t2 ? terrain2BlendGlsl(GROUND_BLEND_GLSL, soft, land) : anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
+          `#include <color_fragment>\n${t2 ? terrain2BlendGlsl(GROUND_BLEND_GLSL, soft, land, lime) : anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
         );
       if (wet) {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -2057,7 +2095,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
 
   override customProgramCacheKey(): string {
     // SPIKE (`&antitile`): its own suffix, so a hex-tiled program never shares a cache entry with today's; off, the key is unchanged.
-    const anti = this.terrain2 ? T2_KEY_SUFFIX + (this.soilSoft ? T2_SOIL_SOFT_KEY : '') + (this.land ? LAND_KEY : '') : this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '';
+    const anti = this.terrain2 ? T2_KEY_SUFFIX + (this.soilSoft ? T2_SOIL_SOFT_KEY : '') + (this.land ? LAND_KEY : '') + (this.limestone ? LAND_LIME_KEY : '') : this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '';
     if (!this.wet) return `rl-ground${anti}`;
     return (sameWetProgram(this.wetProgram, FULL_WET_PROGRAM) ? 'rl-ground-wet' : `rl-ground-wet-${wetProgramId(this.wetProgram)}`) + anti;
   }

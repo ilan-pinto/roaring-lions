@@ -81,5 +81,5 @@ export function parseClientMsg(text: string): ClientMsg | null {
   const maps = subsetOf(o.maps, CASUAL_MAPS);
   if (sides === null || maps === null) return null;
   if (o.requeue !== undefined && (typeof o.requeue !== 'string' || o.requeue.length > TOKEN_MAX)) return null;
-  return { t: 'join', build: o.build, sides, maps, ...(o.requeue === undefined ? {} : { requeue: o.requeue }) };
+  return { t: 'join', build: o.build, sides, maps, ...(o.requeue === undefined ? {} : { requeue: o.requeue }), ...(o.missed === true ? { missed: true as const } : {}) };
 }

@@ -2137,6 +2137,7 @@ export class ThreeRenderer implements Renderer {
       elevation: this.retained.elevationLevels,
       blocked: this.sim.blocked,
       cover: this.sim.cover,
+      ...(this.groundMat.limestone ? { pasture: true as const } : {}),
     });
     // One per fetch actually STARTED -- the guards below return before a
     // skipped or refused slot gets one, so it cannot hold
@@ -3808,7 +3809,7 @@ export class ThreeRenderer implements Renderer {
     this.groundMat = new GroundMaterial(
       opts.terrain2 === true
         ? opts.terrainTones.soilSoft === true
-          ? { ...groundOpts, terrain2: true, soilSoft: true, land: opts.terrainTones.landform === true }
+          ? { ...groundOpts, terrain2: true, soilSoft: true, land: opts.terrainTones.landform === true, limestone: opts.terrainTones.pasture === true }
           : { ...groundOpts, terrain2: true }
         : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
     );
@@ -19907,6 +19908,7 @@ export function composeTerrainFrom(
     // GH-3389: and no wild shrub on its floor, on every preset.
     ...(tones.landTilled === true ? { landTilled: true as const } : {}),
     ...(tones.lowGround !== undefined ? { lowGround: tones.lowGround } : {}),
+    ...(tones.pasture === true ? { pasture: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

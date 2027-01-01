@@ -30,7 +30,7 @@ export { NetChat, chatFeedLine, roomEnterAction } from './ui/net-chat';
 export { inboxOf } from './ui/chat-inbox';
 export { loadChatFilter, untilLoadedOrAborted } from './ui/chat-filter-gate';
 export { quickChatText } from './ui/quick-chat';
-export { showNetEnd } from './ui/net-end';
+export { showNetEnd, showNoResult } from './ui/net-end';
 // GH-2911: a public match's Report dialog.
 export { reportDialog } from './ui/report-dialog';
 // GH-2249: the persistent block (members, by public id, in this browser).
@@ -42,6 +42,6 @@ export { pointsViewOf } from './net/points-view';
 export { describeCommand, mountAdvisorPanel } from './ui/advisor';
 export { NetScoreboard, advisorPresenceHook } from './ui/net-score';
 export { scoreOf, showsScoreboard } from './net/scoreboard';
-export { decideOnHashTick, goalsOf, productionOf, matchResult, reportOver, roomEndingOutcome } from './net/outcome';
+export { decideOnHashTick, goalsOf, productionOf, matchResult, noResultOf, reportOver, roomEndingOutcome } from './net/outcome';
 // GH-3351: the room a battlefield reports to, or none (an offline match has none).
 export { reportingRoom } from './net/reporting-room';

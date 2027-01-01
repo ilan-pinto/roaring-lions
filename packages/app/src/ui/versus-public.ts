@@ -17,13 +17,14 @@
  * Every string is `t()` under `versus.public.*`; the display name and public id are the player's own text and reach the DOM through
  * `textContent` only. No label table is resolved at module load: the band, the count and the reasons are accessor functions.
  */
-import { CASUAL_MAPS, QUEUE_COOLDOWN_LADDER_MS, QUEUE_SIDES, QUEUE_WS_PATH, matchupAllowed, type CasualMap, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide, type Seat, type SocketLike } from '@lions/net';
+import { CASUAL_MAPS, QUEUE_COOLDOWN_LADDER_MS, QUEUE_COUNT_CAP, QUEUE_SIDES, QUEUE_WS_PATH, matchupAllowed, type CasualMap, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide, type Seat, type SocketLike } from '@lions/net';
 import { t } from '../i18n/t';
 import { clockTime } from './clock-time';
 import { routes } from '../shell/links';
 import type { Disposer } from '../shell/router';
 import { confirmDialog, type ConfirmHandle } from './confirm';
 import { footBack } from './foot';
+import { foundSignal } from './found-signal';
 import { factionName } from './versus-faction';
 import { mapPicture, splitMapLabel } from './versus-ground';
 import { button, frame, messageLine, stamp } from './versus';
@@ -32,7 +33,7 @@ import { RoomRefused } from '../net/connect';
 /** The one storage key this screen writes. */
 export const PREFS_KEY = 'lions.versus.public.prefs';
 /** When "Play the computer instead" joins a search (§5.3). The search goes on until it is pressed. */
-export const COMPUTER_OFFER_MS = 90_000;
+export const COMPUTER_OFFER_MS = 30_000;
 /** The accept window of a `found` (§5.3). The server's `deadline` is on the server's clock; a deadline that reads outside the window on
  *  this clock (a skewed clock) counts the window from the message's arrival instead. */
 export const FOUND_WINDOW_MS = 15_000;
@@ -101,7 +102,9 @@ export function queueUrl(origin: string): string {
   return `${origin.replace(/^http/, 'ws')}${QUEUE_WS_PATH}`;
 }
 
-const CLOSED_REASONS: readonly QueueClosedReason[] = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'];
+const CLOSED_REASONS: readonly QueueClosedReason[] = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'missed', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'];
+
+const isCount = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= QUEUE_COUNT_CAP;
 
 /** One server text, checked field by field; null for anything else. */
 export function parseQueueMsg(data: unknown): QueueServerMsg | null {
@@ -114,7 +117,9 @@ export function parseQueueMsg(data: unknown): QueueServerMsg | null {
   switch (o.t) {
     case 'queued':
       if (o.position !== 'few' && o.position !== 'some' && o.position !== 'many') return null;
-      return { t: 'queued', position: o.position, ...(str(o.requeue) ? { requeue: o.requeue } : {}) };
+      return { t: 'queued', position: o.position, ...(isCount(o.others) ? { others: o.others } : {}), ...(str(o.requeue) ? { requeue: o.requeue } : {}) };
+    case 'count':
+      return isCount(o.others) ? { t: 'count', others: o.others } : null;
     case 'band':
       return o.stage === 0 || o.stage === 1 || o.stage === 2 || o.stage === 3 ? { t: 'band', stage: o.stage } : null;
     case 'found':
@@ -136,8 +141,9 @@ export function parseQueueMsg(data: unknown): QueueServerMsg | null {
 
 /** The band stage in words (§5.3): 0 and 1 are the close match, 2 the widened search (the band preference ends at 30 s), 3 anyone. */
 export const bandLabel = (stage: 0 | 1 | 2 | 3): string => t(stage <= 1 ? 'versus.public.band.close' : stage === 2 ? 'versus.public.band.widen' : 'versus.public.band.any');
-/** The coarse searcher count in words. */
-export const positionLabel = (p: 'few' | 'some' | 'many'): string => t(`versus.public.position.${p}`);
+/** How many OTHER players are searching, in words; the wire's count stops at `QUEUE_COUNT_CAP`, which reads "or more". */
+export const countLabel = (others: number): string =>
+  others === 0 ? t('versus.public.count.alone') : t(others >= QUEUE_COUNT_CAP ? 'versus.public.count.many' : 'versus.public.count.others', { n: others });
 
 /** Why the screen is closed: a server's reason, `unreachable` (the socket closed before it said anything, or dropped mid-search) or
  *  `room` (the matched room could not be opened). */
@@ -154,7 +160,7 @@ export function reasonLine(reason: ShownReason, until: number | undefined, now: 
 
 /** The reasons after which "Search again" is offered. It always goes back to Set up; a search started there before a held cooldown, cap
  *  or daily limit ends shows Closed again without opening a socket (`heldUntil`). */
-const RETRYABLE: ReadonlySet<ShownReason> = new Set<ShownReason>(['idle', 'unreachable', 'unavailable', 'full', 'busy', 'replaced', 'cooldown', 'cap', 'daily', 'room']);
+const RETRYABLE: ReadonlySet<ShownReason> = new Set<ShownReason>(['idle', 'unreachable', 'unavailable', 'full', 'busy', 'replaced', 'cooldown', 'missed', 'cap', 'daily', 'room']);
 
 export interface PublicMember {
   displayName: string;
@@ -180,6 +186,10 @@ export interface VersusPublicDeps {
   enterRoom(m: { code: string; seat: Seat; ticket: string }, signal: AbortSignal): Promise<void>;
   /** Reloads the page ("Reload to update", a `closed{build}`). */
   reload(): void;
+  /** Plays the sound of a found opponent (a shipped cue, through the game's one mixer: mute and volume hold). */
+  foundSound(): void;
+  /** "Find another opponent" brought the player here: search at once, with the ticks they left, instead of drawing Set up. */
+  searchNow?: boolean;
   now?: () => number;
   plateUrl?: string;
   saveData?: () => boolean;
@@ -240,7 +250,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
   const leaving = new AbortController();
   const now = deps.now ?? (() => Date.now());
   const { wrap, body, footStart } = frame(deps, t('versus.public.title'));
-  footStart.appendChild(footBack(t('versus.title'), routes.versus()));
+  footStart.appendChild(footBack(t('versus.online.title'), routes.versus()));
 
   let prefs = readPrefs(deps.storage);
   let member: PublicMember | null = null;
@@ -248,6 +258,8 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
   let conn: Conn | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let dialog: ConfirmHandle | null = null;
+  /** The sound and the tab title of a found opponent. Every other state goes through `show`, which ends it. */
+  const signal = foundSignal(document, deps.foundSound);
   /** When this search began on this screen (a `requeued` keeps it, as the server keeps the wait). */
   let searchStart = 0;
   let stageWords = bandLabel(0);
@@ -302,6 +314,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
 
   const show = (...els: HTMLElement[]): void => {
     closeDialog();
+    signal.off();
     body.replaceChildren(...els);
   };
   const line = (text: string, className: string): HTMLParagraphElement => {
@@ -440,19 +453,20 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     const notice = line(t('versus.public.notice'), 'rl-versus__public-notice');
     const go = stamp(t('versus.public.search'), 'rl-versus__public-search');
     const why = messageLine('rl-versus__public-why');
-    const changed = (): void => {
-      writePrefs(deps.storage, prefs);
+    const paint = (): void => {
       const ok = feasible(prefs);
       go.disabled = !ok;
       why.textContent = ok ? '' : t('versus.public.setup.none');
     };
+    const changed = (): void => {
+      writePrefs(deps.storage, prefs);
+      paint();
+    };
     go.addEventListener('click', () => {
       if (feasible(prefs)) search();
     });
-    const ok = feasible(prefs);
-    go.disabled = !ok;
-    why.textContent = ok ? '' : t('versus.public.setup.none');
     show(seen, sides, maps, notice, actions(go, computerButton('versus.public.cpu')), why);
+    paint();
   };
 
   // --- Searching ----------------------------------------------------------------------------------------------------------------
@@ -469,7 +483,9 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     });
     const cpu = computerButton('versus.public.search.cpu');
     cpu.hidden = true;
-    show(title, waited, band, count, actions(cancel, cpu));
+    // Said from the start of every search, whoever else is searching.
+    const sameLine = line(t('versus.public.search.sameLine'), 'rl-versus__public-same-line');
+    show(title, waited, band, count, actions(cancel, cpu), sameLine, actions(link(t('versus.public.friend'), routes.versus(), 'rl-versus__public-friend')));
     paintSearch = (): void => {
       band.textContent = stageWords;
       count.textContent = countWords;
@@ -495,6 +511,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     accept.addEventListener('click', () => {
       if (conn !== c) return;
       send(c, { t: 'accept' });
+      signal.off();
       accept.disabled = true;
       decline.disabled = true;
       status.textContent = t('versus.public.found.accepted');
@@ -512,15 +529,18 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
         if (dialog === d) dialog = null;
         if (!yes || disposed || conn !== c) return;
         send(c, { t: 'decline' });
+        signal.off();
         accept.disabled = true;
         decline.disabled = true;
       });
     });
     show(title, countdown, actions(accept, decline), status);
+    signal.on(t('versus.public.found.tab'));
     startTicker(() => {
       const s = Math.max(0, Math.ceil((ends - now()) / 1000));
       countdown.textContent = s > 0 ? t('versus.public.found.countdown', { s }) : t('versus.public.found.lapsed');
       if (s === 0) {
+        signal.off();
         accept.disabled = true;
         decline.disabled = true;
       }
@@ -559,7 +579,8 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     const shownUntil = reason === 'cooldown' && until !== undefined && heldUntil !== null ? heldUntil.holdEnd : until;
     const why = line(reasonLine(reason, shownUntil, now()), 'rl-versus__public-reason');
     why.dataset.reason = reason;
-    show(line(t('versus.public.closed.title'), 'rl-versus__public-lead'), why, actions(...els));
+    // After a free miss a search is open to the player at once, so the title "No public match right now" is not said.
+    show(...(reason === 'missed' ? [] : [line(t('versus.public.closed.title'), 'rl-versus__public-lead')]), why, actions(...els));
   };
 
   // --- the socket -------------------------------------------------------------------------------------------------------------
@@ -567,7 +588,11 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     switch (m.t) {
       case 'queued':
         heldRequeue = m.requeue ?? null;
-        countWords = positionLabel(m.position);
+        countWords = m.others === undefined ? '' : countLabel(m.others);
+        paintSearch?.();
+        return;
+      case 'count':
+        countWords = countLabel(m.others);
         paintSearch?.();
         return;
       case 'band':
@@ -623,7 +648,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
   const join = (): void => {
     if (heldUntil !== null && heldUntil.holdEnd > now()) { closed(heldUntil.reason, heldUntil.until, true); return; }
     heldUntil = null;
-    const msg: QueueClientMsg = { t: 'join', build: deps.build, sides: [...prefs.sides], maps: [...prefs.maps], ...(heldRequeue === null ? {} : { requeue: heldRequeue }) };
+    const msg: QueueClientMsg = { t: 'join', build: deps.build, sides: [...prefs.sides], maps: [...prefs.maps], missed: true, ...(heldRequeue === null ? {} : { requeue: heldRequeue }) };
     const c: Conn = { s: deps.openSocket(queueUrl(deps.origin)), open: false, shut: false };
     conn = c;
     c.s.onopen = () => {
@@ -660,6 +685,8 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
       member = m;
       holdFor(m);
       if (m === null) signedOut();
+      // The member was read this moment, so this search needs no second read. A held cooldown or limit still shows Closed (`join`).
+      else if (deps.searchNow === true && feasible(prefs)) join();
       else setup(m);
     },
     () => {
@@ -676,6 +703,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     leaving.abort();
     stopTicker();
     closeDialog();
+    signal.off();
     // `leave`, then the socket closed. The screen's `conn` is left as it was: a message already on its way consults `disposed`.
     if (conn !== null) shut(conn, true);
     wrap.remove();

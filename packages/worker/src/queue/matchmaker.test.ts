@@ -15,7 +15,16 @@ import type { D1Like, Env } from '../d1';
 
 beforeEach(() => resetCasualCache());
 const att = (ws: FakeSocket): Att | null => ws.deserializeAttachment() as Att | null;
+/** The waiting token a socket was last given. */
+const tokenIn = (ws: FakeSocket): string => (lastOf(ws, 'queued') as { requeue?: string } | undefined)?.requeue ?? '';
 const keys = (m: object | undefined): string[] => Object.keys(m ?? {}).sort();
+/** GH-2250: the members' free missed Accept of today is spent, so the next one is a decline, as every one was before. */
+async function missSpent(q: Queue, ...members: number[]): Promise<void> {
+  for (const n of members) {
+    q.mm['store'].started('');                                      // the object makes its tables at the first statement
+    q.state.storage.sql.exec('INSERT INTO member (h, at, missed_day) VALUES (?, 0, ?)', await memberHash(q.secret, `member-${n}`), Math.floor(q.clock.t / 86_400_000));
+  }
+}
 /** Two players, found, both accepted, minted. */
 async function matchPair(q: Queue, a: number, b: number) {
   const A = await q.join(a);
@@ -29,7 +38,7 @@ describe('accept before the room', () => {
   it('found is blind and carries only its deadline; no room exists until BOTH accept', async () => {
     const q = await makeQueue();
     const A = await q.join(1);
-    expect(said(A.ws).map((m) => ({ ...m, requeue: undefined }))).toEqual([{ t: 'queued', position: 'few', requeue: undefined }]);
+    expect(said(A.ws).map((m) => ({ ...m, requeue: undefined }))).toEqual([{ t: 'queued', position: 'few', others: 0, requeue: undefined }]);
     const B = await q.join(2);
     expect(keys(lastOf(A.ws, 'found'))).toEqual(['deadline', 't']);
     expect(lastOf(A.ws, 'found')?.deadline).toBe(T0 + 15_000);
@@ -71,6 +80,7 @@ describe('accept before the room', () => {
 
   it('an accept window that lapses declines the silent seat and requeues the one who accepted, wait kept', async () => {
     const q = await makeQueue();
+    await missSpent(q, 2);
     const A = await q.join(1);
     const B = await q.join(2);
     await q.send(A.ws, { t: 'accept' });
@@ -99,6 +109,91 @@ describe('accept before the room', () => {
     expect(lastOf(A.ws, 'requeued')).toBeDefined();
     const B2 = await q.join(2);
     expect(lastOf(B2.ws, 'queued')).toBeDefined();
+  });
+});
+
+describe('the count of other searchers is pushed when it changes', () => {
+  const counts = (ws: Parameters<typeof said>[0]): unknown[] => said(ws).filter((m) => m.t === 'queued' || m.t === 'count').map((m) => m.others);
+  /** Players who can never be paired with each other: each on a build of their own. */
+  const alone = (q: Awaited<ReturnType<typeof makeQueue>>, who: number) => q.join(who, { build: `b${who}` });
+
+  it('the first is told 0; each one who comes or goes tells the others, and nobody asks', async () => {
+    const q = await makeQueue();
+    const A = await alone(q, 1);
+    const B = await alone(q, 2);
+    expect(counts(A.ws)).toEqual([0, 1]);
+    expect(counts(B.ws)).toEqual([1]);
+    const C = await alone(q, 3);
+    expect(counts(A.ws)).toEqual([0, 1, 2]);
+    await q.send(C.ws, { t: 'leave' });
+    C.ws.disconnected = true;
+    B.ws.disconnected = true;
+    await q.mm.webSocketClose(B.ws as unknown as WebSocket);
+    expect(counts(A.ws)).toEqual([0, 1, 2, 1, 0]);
+    // Each player sent one message in all: the join.
+    expect(att(A.ws)?.msgs).toBe(1);
+  });
+
+  it('time passing with nobody coming or going says nothing more', async () => {
+    const q = await makeQueue();
+    const A = await alone(q, 1);
+    await alone(q, 2);
+    for (let i = 0; i < 9; i++) await q.advance(10_000);
+    expect(counts(A.ws)).toEqual([0, 1]);
+  });
+
+  it('a second tab of one player is not another player', async () => {
+    const q = await makeQueue();
+    await alone(q, 1);
+    const again = await alone(q, 1);
+    expect(counts(again.ws)).toEqual([0]);
+  });
+
+  it('players on the same connection are not counted for each other; one elsewhere is counted by both', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1, { net: 'home' });
+    const B = await q.join(2, { net: 'home' });
+    expect(counts(A.ws)).toEqual([0]);
+    expect(counts(B.ws)).toEqual([0]);
+    const C = await q.join(3, { build: 'another', net: 'away' });
+    expect(counts(A.ws)).toEqual([0, 1]);
+    expect(counts(B.ws)).toEqual([0, 1]);
+    expect(counts(C.ws)).toEqual([2]);
+    await q.send(C.ws, { t: 'leave' });
+    expect(counts(A.ws)).toEqual([0, 1, 0]);
+    expect(counts(B.ws)).toEqual([0, 1, 0]);
+  });
+
+  it('it stops at 10: past that, a player who joins tells nobody', async () => {
+    const q = await makeQueue();
+    const first = await alone(q, 1);
+    for (let n = 2; n <= 11; n++) await alone(q, n);
+    expect(counts(first.ws)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const before = said(first.ws).length;
+    const twelfth = await alone(q, 12);
+    expect(counts(twelfth.ws)).toEqual([10]);
+    expect(said(first.ws)).toHaveLength(before);
+  });
+
+  it('a pair that is matched has left the count of the one still searching', async () => {
+    const q = await makeQueue();
+    const C = await alone(q, 3);
+    const A = await q.join(1);
+    const B = await q.join(2);
+    expect(counts(C.ws)).toEqual([0, 1, 2]);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'matched')).toBeDefined();
+    expect(counts(C.ws)).toEqual([0, 1, 2, 0]);
+  });
+
+  it('it writes no row: the same joins and leaves cost what they cost without it', async () => {
+    const q = await makeQueue();
+    await alone(q, 1);
+    const one = q.state.storage.rowsWritten;
+    const B = await alone(q, 2);
+    await q.send(B.ws, { t: 'leave' });
+    expect(q.state.storage.rowsWritten).toBe(one);
   });
 });
 
@@ -1056,6 +1151,7 @@ describe('GH-2234 review of PR 2244: the waiting token', () => {
     expect(att(A2.ws)?.q?.at, 'a decliner starts afresh').toBe(q.clock.t);
     // A lapser: both offered, B silent past 15 s.
     const q2 = await makeQueue();
+    await missSpent(q2, 4);
     const C = await q2.join(3);
     const tokC = tokenOf(C.ws);
     const D = await q2.join(4);
@@ -1546,6 +1642,7 @@ describe('GH-2703: a second tab\'s join re-reads the cooldown after its awaits',
 
   it('tab A\'s offer lapses while tab B\'s join is awaiting: B is refused closed{cooldown}, not queued', async () => {
     const q = await makeQueue();
+    await missSpent(q, 1);
     const A = await q.join(1);
     await q.join(2);
     expect(lastOf(A.ws, 'found')).toBeDefined();
@@ -1560,6 +1657,7 @@ describe('GH-2703: a second tab\'s join re-reads the cooldown after its awaits',
 
   it('the lapse writes the silent seat\'s cooldown row (pinned), and only that seat\'s', async () => {
     const q = await makeQueue();
+    await missSpent(q, 2);
     const A = await q.join(1);
     const B = await q.join(2);
     await q.send(A.ws, { t: 'accept' });
@@ -1643,6 +1741,7 @@ describe('GH-2703 (R5 reads): the race with each token kind, and what a refusal 
       it(`${how} in tab A while tab B's join carries a ${kind} token: refused, nothing written, no nonce spent, no other tab touched`, async () => {
         const q = await makeQueue();
         const { A, P, tok } = kind === 'waiting' ? await offeredWaiting(q) : await offeredMatched(q);
+        if (how === 'lapse') { q.state.storage.sql.exec('DELETE FROM member WHERE started = 0 AND cd_until = 0'); await missSpent(q, 1); }
         if (how === 'lapse') await q.send(P.ws, { t: 'accept' });   // only A is silent
         const idle = await q.connect(1);                             // a third tab of member 1, connected, not joined
         const B = await q.connect(1);
@@ -1806,6 +1905,7 @@ describe('GH-2713: a close after the deadline is a lapse, a partner already gone
 
   it('(1) B accepted, A silent, A closes after the deadline before any settle: a lapse (A cooled down), B requeued with its wait', async () => {
     const { q, A, B } = await offered();
+    await missSpent(q, 1);
     await q.send(B.ws, { t: 'accept' });
     pastDeadline(q);
     const now = q.clock.t;
@@ -1819,6 +1919,7 @@ describe('GH-2713: a close after the deadline is a lapse, a partner already gone
 
   it('(1) neither answered, A closes after the deadline: both lapse, as the settle would have lapsed them', async () => {
     const { q, A, B } = await offered();
+    await missSpent(q, 1, 2);
     pastDeadline(q);
     const now = q.clock.t;
     await q.mm.webSocketClose(A.ws as unknown as WebSocket);
@@ -1829,6 +1930,7 @@ describe('GH-2713: a close after the deadline is a lapse, a partner already gone
 
   it('(1) A accepted, B silent, A closes after the deadline: no cooldown and A keeps its wait (B lapsed, not A)', async () => {
     const { q, A, B, tokA } = await offered();
+    await missSpent(q, 2);
     await q.send(A.ws, { t: 'accept' });
     pastDeadline(q);
     const now = q.clock.t;
@@ -1842,6 +1944,7 @@ describe('GH-2713: a close after the deadline is a lapse, a partner already gone
   it('(1) every other door after the deadline is the same lapse, and tells the client its cooldown; a second tab is refused', async () => {
     for (const door of ['leave', 'junk', 'oversize', 'rate', 'error', 'tab'] as const) {
       const { q, A, B } = await offered();
+      await missSpent(q, 1);
       await q.send(B.ws, { t: 'accept' });
       pastDeadline(q);
       const now = q.clock.t;
@@ -1868,6 +1971,7 @@ describe('GH-2713: a close after the deadline is a lapse, a partner already gone
 
   it('(1) a close in the deadline\'s own millisecond is the lapse too (the settle lapses at `deadline <= now`)', async () => {
     const { q, A, B } = await offered();
+    await missSpent(q, 1);
     const deadline = lastOf(A.ws, 'found')?.deadline as number;
     await q.send(B.ws, { t: 'accept' });
     q.clock.t = deadline;
@@ -1896,6 +2000,7 @@ describe('GH-2713: a close after the deadline is a lapse, a partner already gone
 
   it('(1)+(2) the partner already dropped AND the deadline passed: the silent closer still lapses, with the cooldown', async () => {
     const { q, A, B } = await offered();
+    await missSpent(q, 1);
     B.ws.disconnected = true;
     B.ws.serializeAttachment(null);
     pastDeadline(q);
@@ -1983,6 +2088,7 @@ describe('GH-2723: the decline/lapse cooldown climbs the ladder 1, 2, 4, 8, then
 
   it('a decline and a lapse climb the SAME ladder; a dodge between them neither climbs nor forgives', async () => {
     const q = await makeQueue();
+    await missSpent(q, 1);
     q.clock.t = await penalise(q, 'lapse');
     expect(rung(q), 'a lapse takes rung 1').toBe(1);
     // A dodge: offered, then the socket closes before the deadline.
@@ -2082,6 +2188,8 @@ describe('GH-2723 (R5 reads): the relative `ms`, a corrupt rung, the sweep, the 
     expect(old.seen.filter((x) => /^ALTER/i.test(x)), 'altered once a column').toEqual([
       'ALTER TABLE member ADD COLUMN rung INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE member ADD COLUMN missed_day INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE member ADD COLUMN started_day INTEGER NOT NULL DEFAULT 0',
     ]);
     // The table deployed with GH-2723 has `rung` and lacks `dodged_at`: one ALTER, and its rows read as never having dodged.
     const ladderTable = new SqliteStorage();
@@ -2089,7 +2197,7 @@ describe('GH-2723 (R5 reads): the relative `ms`, a corrupt rung, the sweep, the 
     ladderTable.sql.exec('INSERT INTO member (h, at) VALUES (?, ?)', 'm', T0 - MIN);
     const ladder = wrap(ladderTable, false);
     expect(new QueueStore(ladder.s).dodge('m', T0), 'an old row has never dodged: its first dodge is free').toBe(0);
-    expect(ladder.seen.filter((x) => /^ALTER/i.test(x))).toEqual(['ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0']);
+    expect(ladder.seen.filter((x) => /^ALTER/i.test(x))).toEqual(['ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE member ADD COLUMN missed_day INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE member ADD COLUMN started_day INTEGER NOT NULL DEFAULT 0']);
     const bad = wrap(oldTable(), true);
     expect(() => new QueueStore(bad.s).setCooldown('m', T0)).toThrow(/disk I\/O/);
   });
@@ -2248,5 +2356,277 @@ describe('GH-2763: a second dodge at found within the hour takes the decline coo
       storage.sql.exec('UPDATE member SET dodged_at = ? WHERE h = ?', stored, 'm');
       expect(store.dodge('m', T0) - T0, `stored dodged_at ${String(stored)}`).toBe(MIN);
     }
+  });
+});
+
+describe('GH-2250: the first missed Accept of a day carries no wait (the lead, 27 Dec)', () => {
+  const MIN = 60_000;
+  const DAY = 86_400_000;
+  const midnight = Math.ceil(T0 / DAY) * DAY;
+  type Row = { h: string; started: number; cd_until: number; at: number; rung: number; missed_day: number };
+  const rowOf = async (q: Queue, n: number): Promise<Row | undefined> => {
+    const h = await memberHash(q.secret, `member-${n}`);
+    return ((q.state.storage.dump().member ?? []) as Row[]).find((r) => r.h === h);
+  };
+  let partner = 500;
+  /** Member 1 is offered and says nothing, while the partner accepts: what member 1 is told, and the two sockets. */
+  async function miss(q: Queue, j: { old?: boolean } = {}) {
+    const A = await q.join(1, j);
+    const P = lastOf(A.ws, 'found') === undefined ? await q.join(partner++) : null;
+    expect(lastOf(A.ws, 'found'), 'member 1 is offered').toBeDefined();
+    if (P !== null) await q.send(P.ws, { t: 'accept' });
+    await q.advance(15_001);
+    if (P !== null) { expect(lastOf(P.ws, 'requeued'), 'the partner is back in the queue').toBeDefined(); await q.mm.webSocketClose(P.ws as unknown as WebSocket); }
+    return { A, told: lastOf(A.ws, 'closed') };
+  }
+
+  it('the first is told `missed`, with no time to wait, and the member may search again at once, from the back', async () => {
+    const q = await makeQueue();
+    const { A, told } = await miss(q);
+    expect(told).toEqual({ t: 'closed', reason: 'missed' });
+    expect(A.ws.closed, 'out of the queue until Search is pressed').not.toBeNull();
+    expect(await rowOf(q, 1)).toMatchObject({ cd_until: 0, rung: 0, at: q.clock.t });
+    q.clock.t += 5_000;
+    const again = await q.join(1, { requeue: tokenIn(A.ws) });
+    expect(lastOf(again.ws, 'closed')).toBeUndefined();
+    expect(att(again.ws)?.q?.at, 'the wait before the miss is not given back').toBe(q.clock.t);
+  });
+
+  it('a page opened before the reason existed is told a cooldown with no time, and may search again at once', async () => {
+    const q = await makeQueue();
+    const { A, told } = await miss(q, { old: true });
+    expect(told).toEqual({ t: 'closed', reason: 'cooldown' });
+    expect(A.ws.closed).not.toBeNull();
+    const again = await q.join(1, { old: true });
+    expect(lastOf(again.ws, 'closed')).toBeUndefined();
+    expect(await rowOf(q, 1)).toMatchObject({ cd_until: 0, rung: 0 });
+  });
+
+  it('the second that day waits 1 minute and the third 2; the next day has a free one again', async () => {
+    const q = await makeQueue();
+    await miss(q);
+    q.clock.t += 1_000;
+    expect((await miss(q)).told).toMatchObject({ reason: 'cooldown', ms: MIN });
+    q.clock.t += MIN;
+    expect((await miss(q)).told).toMatchObject({ reason: 'cooldown', ms: 2 * MIN });
+    q.clock.t = midnight + 1_000;
+    expect((await miss(q)).told).toEqual({ t: 'closed', reason: 'missed' });
+  });
+
+  it('a Decline is never free, whether or not the day has had a miss, and spends no free miss', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    await q.join(2);
+    await q.send(A.ws, { t: 'decline' });
+    expect(lastOf(A.ws, 'closed')).toMatchObject({ reason: 'cooldown', ms: MIN });
+    q.clock.t += MIN;
+    expect((await miss(q)).told, 'the miss after it is still the first').toEqual({ t: 'closed', reason: 'missed' });
+    q.clock.t += 1_000;
+    const B = await q.join(1);
+    if (lastOf(B.ws, 'found') === undefined) await q.join(3);
+    await q.send(B.ws, { t: 'decline' });
+    expect(lastOf(B.ws, 'closed'), 'the free miss did not climb the ladder, nor forgive it').toMatchObject({ reason: 'cooldown', ms: 2 * MIN });
+  });
+
+  it('every way out after the deadline is the same free miss, and a second tab is the member searching again', async () => {
+    for (const door of ['leave', 'junk', 'tab'] as const) {
+      const q = await makeQueue();
+      const A = await q.join(1);
+      const tok = tokenIn(A.ws);
+      const P = await q.join(2);
+      await q.send(P.ws, { t: 'accept' });
+      q.clock.t = (lastOf(A.ws, 'found')?.deadline as number) + 1;   // before any settle
+      if (door === 'leave') await q.send(A.ws, { t: 'leave' });
+      else if (door === 'junk') await q.send(A.ws, { t: 'nonsense' });
+      else {
+        const A2 = await q.join(1, { requeue: tok });
+        expect(lastOf(A2.ws, 'closed')).toBeUndefined();
+        expect(att(A2.ws)?.q?.at, 'from the back').toBe(q.clock.t);
+      }
+      expect(lastOf(A.ws, 'closed'), door).toEqual({ t: 'closed', reason: 'missed' });
+      expect((await rowOf(q, 1))?.cd_until, door).toBe(0);
+      expect(att(P.ws)?.q?.at, `${door}: the other keeps its place`).toBe(T0);
+    }
+  });
+
+  it('it is remembered for its day and no longer: the sweep keeps the row until midnight, then drops it, or the day from a row that stays', () => {
+    const storage = new SqliteStorage();
+    const store = new QueueStore(storage);
+    const rows = (): Row[] => (storage.dump().member ?? []) as Row[];
+    expect(store.miss('new', T0)).toBe(0);
+    store.addStarted('played', T0, 5);
+    expect(store.miss('played', T0)).toBe(0);
+    store.sweep(midnight - 1);
+    expect(rows().map((r) => r.missed_day), 'over an hour later, the same day').toEqual([Math.floor(T0 / DAY), Math.floor(T0 / DAY)]);
+    expect(store.miss('new', midnight - 1), 'so the second still waits').toBe(midnight - 1 + MIN);
+    store.sweep(midnight + 2 * 3_600_000);
+    expect(rows().map((r) => ({ h: r.h, started: r.started, missed_day: r.missed_day }))).toEqual([{ h: 'played', started: 1, missed_day: 0 }]);
+  });
+
+  it('a corrupt day, or one that has not come yet, fails closed: no free miss', () => {
+    for (const stored of [1.5, -1, 'x', Math.floor(T0 / DAY) + 1]) {
+      const storage = new SqliteStorage();
+      const store = new QueueStore(storage);
+      store.addStarted('m', T0, 5);
+      storage.sql.exec('UPDATE member SET missed_day = ? WHERE h = ?', stored, 'm');
+      expect(store.miss('m', T0) - T0, `stored ${String(stored)}`).toBe(MIN);
+    }
+  });
+
+  it('a free miss writes ONE member row, as a miss with a wait does', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1);
+    const P = await q.join(2);
+    await q.send(P.ws, { t: 'accept' });
+    q.clock.t = (lastOf(A.ws, 'found')?.deadline as number) + 1;
+    const before = q.state.storage.rowsWritten - q.state.storage.alarmsSet;
+    await q.mm.webSocketClose(A.ws as unknown as WebSocket);
+    expect(q.state.storage.rowsWritten - q.state.storage.alarmsSet - before).toBe(1);
+  });
+});
+
+describe('GH-2250: the hourly clean-up drops miss and cooldown times once they have run out', () => {
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  const day0 = Math.floor(T0 / DAY);
+  const midnight = (day0 + 1) * DAY;
+  type Row = { h: string; started: number; cd_until: number; at: number; rung: number; dodged_at: number; missed_day: number; started_day: number };
+  const open = () => {
+    const storage = new SqliteStorage();
+    const store = new QueueStore(storage);
+    return { storage, store, row: (h = 'm'): Row | undefined => ((storage.dump().member ?? []) as unknown as Row[]).find((r) => r.h === h) };
+  };
+  /** A row that holds a count of `n` from a match on day `d`, and nothing else. */
+  const only = (n: number, d: number) => ({ h: 'm', started: n, cd_until: 0, at: d * DAY, rung: 0, dodged_at: 0, missed_day: 0, started_day: d });
+
+  it('a miss, the end of its day, a sweep: the whole row of a member who has played tells no time of the miss', () => {
+    const { store, row } = open();
+    store.addStarted('m', T0 - 3 * DAY, 5);
+    store.miss('m', T0);
+    store.sweep(midnight + HOUR);
+    expect(Object.values(row() ?? {}), 'the time of the miss, or its day').not.toEqual(expect.arrayContaining([T0]));
+    expect(Object.values(row() ?? {})).not.toContain(day0);
+    expect(row()).toEqual(only(1, day0 - 3));
+  });
+
+  it('the time of the miss goes after an hour and the day stays until it is over, with or without a match played', () => {
+    const { store, row } = open();
+    store.addStarted('m', T0 - 3 * DAY, 5);
+    store.miss('m', T0);
+    store.miss('new', T0);
+    store.sweep(T0 + HOUR - 1);
+    expect([row()?.at, row('new')?.at], 'inside the hour').toEqual([T0, T0]);
+    store.sweep(T0 + HOUR);
+    expect(row()).toEqual({ ...only(1, day0 - 3), missed_day: day0 });
+    expect(row('new')).toEqual({ ...only(0, 0), h: 'new', missed_day: day0 });
+    expect(store.miss('new', T0 + 2 * HOUR), 'the second that day still waits').toBe(T0 + 2 * HOUR + MIN);
+  });
+
+  it.each(['cooldown', 'dodge'] as const)('a %s is whole for its hour, and then gone', (what) => {
+    const { store, row } = open();
+    store.addStarted('m', T0 - 3 * DAY, 5);
+    const penalty = (now: number): number => (what === 'cooldown' ? store.setCooldown('m', now) : store.dodge('m', now));
+    penalty(T0 - MIN);
+    penalty(T0);
+    const held = row();
+    store.sweep(T0 + HOUR - 1);
+    expect(row(), 'a millisecond before its hour is up').toEqual(held);
+    expect(held?.at).toBe(T0);
+    store.sweep(T0 + HOUR);
+    expect(row()).toEqual(only(1, day0 - 3));
+  });
+
+  it('the ladder climbs for the full hour from the last penalty, whatever was swept in between', () => {
+    const { store } = open();
+    store.addStarted('m', T0, 5);
+    store.setCooldown('m', T0);
+    store.setCooldown('m', T0 + 10 * MIN);
+    store.sweep(T0 + HOUR);   // an hour from the first penalty, 50 minutes from the last
+    store.sweep(T0 + 70 * MIN - 1);
+    const last = T0 + 70 * MIN - 1;
+    expect(store.setCooldown('m', last) - last, 'the third rung').toBe(4 * MIN);
+    store.sweep(last + HOUR);
+    expect(store.setCooldown('m', last + HOUR) - last - HOUR, 'forgiven').toBe(MIN);
+  });
+
+  it('a later match keeps no older cooldown, nor a later miss', () => {
+    for (const later of ['started', 'miss'] as const) {
+      const { store, row } = open();
+      store.addStarted('m', T0 - DAY, 5);
+      store.setCooldown('m', T0);
+      store.dodge('m', T0 + 1);
+      const t = T0 + 50 * MIN;
+      if (later === 'started') store.addStarted('m', t, 5); else store.miss('m', t);
+      store.sweep(T0 + HOUR + 1);
+      expect(row(), later).toMatchObject({ cd_until: 0, rung: 0, dodged_at: 0, at: t });
+    }
+  });
+
+  it('the count ages by the day of its last match, 180 days, and by nothing after it', () => {
+    const { store, row } = open();
+    store.addStarted('m', T0, 5);
+    store.addStarted('m', T0 + DAY, 5);
+    for (const d of [40, 100, 170, 180]) store.miss('m', T0 + d * DAY);
+    store.sweep(T0 + 180 * DAY + 2 * HOUR);
+    expect(row(), 'the 180th day after the first match, 179 after the last').toMatchObject({ started: 2, started_day: day0 + 1 });
+    const end = (day0 + 181) * DAY;
+    store.miss('m', end);
+    store.sweep(end + 1);
+    expect(row(), 'the count goes; the miss of that day is still held').toEqual({ ...only(0, 0), at: end, missed_day: day0 + 181 });
+    store.sweep(end + DAY + 1);
+    expect(row()).toBeUndefined();
+  });
+
+  it('a count with nothing beside it goes on its day, in one write', () => {
+    const { storage, store, row } = open();
+    store.addStarted('m', T0, 5);
+    store.sweep(T0 + HOUR);
+    const before = storage.rowsWritten;
+    store.sweep((day0 + 180) * DAY - 1);
+    expect([row(), storage.rowsWritten - before], 'the day before: kept, and not written again').toEqual([only(1, day0), 0]);
+    store.sweep((day0 + 180) * DAY);
+    expect([row(), storage.rowsWritten - before]).toEqual([undefined, 1]);
+  });
+
+  it('a waiting token does not outlive the time that voids it', () => {
+    expect(QUEUE_LIMITS.tokenMs).toBeLessThan(COOLDOWN_KEEP_MS);
+  });
+
+  // The table as the release before this one made it, and the statements that release writes and sweeps with, as they stand there.
+  const LAST = {
+    table: 'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0, dodged_at INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
+    started: 'INSERT INTO member (h, started, at) VALUES (?, 1, ?) ON CONFLICT (h) DO UPDATE SET started = MIN(started + 1, ?), at = ?',
+    cooldown: 'INSERT INTO member (h, cd_until, at, rung) VALUES (?, ?, ?, ?) ON CONFLICT (h) DO UPDATE SET cd_until = ?, at = ?, rung = ?',
+    sweep: 'DELETE FROM member WHERE (started = 0 AND cd_until <= ? AND at <= ?) OR at <= ?',
+  };
+  const firstDay = Date.UTC(2026, 11, 16) / DAY;
+
+  it('rows of the release before are cleaned too: the count stays, and no time of a cooldown does', () => {
+    const storage = new SqliteStorage();
+    storage.sql.exec(LAST.table);
+    storage.sql.exec(LAST.started, 'm', T0 - DAY, 5, T0 - DAY);
+    storage.sql.exec(LAST.cooldown, 'm', T0 + MIN, T0, 1, T0 + MIN, T0, 1);
+    storage.sql.exec(LAST.cooldown, 'new', T0 + MIN, T0, 1, T0 + MIN, T0, 1);
+    const store = new QueueStore(storage);
+    expect(store.standing('m')).toEqual({ started: 1, cooldownUntil: T0 + MIN, at: T0 });
+    store.sweep(T0 + HOUR);
+    expect(storage.dump().member).toEqual([only(1, firstDay)]);
+  });
+
+  it('a rollback still works, and what it wrote is cleaned when this build is back', () => {
+    const { storage, store, row } = open();
+    store.addStarted('m', T0, 5);
+    store.miss('m', T0 + MIN);
+    store.sweep(T0 + HOUR + MIN);
+    const back = (now: number) => storage.sql.exec(LAST.sweep, now, now - HOUR, now - 180 * DAY);
+    back(T0 + 2 * HOUR);
+    expect(row()?.started, 'the count is there for the older build').toBe(1);
+    storage.sql.exec(LAST.started, 'm', T0 + 2 * HOUR, 5, T0 + 2 * HOUR);
+    storage.sql.exec(LAST.started, 'other', T0 + 2 * HOUR, 5, T0 + 2 * HOUR);
+    storage.sql.exec(LAST.cooldown, 'other', T0 + 3 * HOUR + MIN, T0 + 3 * HOUR, 1, T0 + 3 * HOUR + MIN, T0 + 3 * HOUR, 1);
+    new QueueStore(storage).sweep(midnight + 4 * HOUR);
+    expect(row()).toEqual(only(2, day0));
+    expect(row('other')).toEqual({ ...only(1, firstDay), h: 'other' });
   });
 });

@@ -458,6 +458,9 @@ describe('N4a: advisor, done, advisors and the round stall', () => {
     // GH-2958 part 2 (text 4): a replay's percent, a whole number 0-100, or nothing at all.
     expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'behind', seat: 1, replay: 37 }))).toEqual({ t: 'stall', reason: 'behind', seat: 1, replay: 37 });
     expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'behind', seat: 1, replay: 0 }))).toEqual({ t: 'stall', reason: 'behind', seat: 1, replay: 0 });
+    // A first load, which has no percent; anything but `true` is no first load, never a refused message.
+    expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'behind', seat: 1, loading: true }))).toEqual({ t: 'stall', reason: 'behind', seat: 1, loading: true });
+    expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'behind', seat: 1, loading: 'yes' }))).toEqual({ t: 'stall', reason: 'behind', seat: 1 });
     for (const bad of [101, -1, 3.5, '37', null]) expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'behind', seat: 1, replay: bad }))).toBeNull();
   });
 });

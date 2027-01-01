@@ -7,8 +7,9 @@ export type TransportStatus =
   | { kind: 'local' }
   | { kind: 'waiting' }
   | { kind: 'live'; behind: number }
-  /** `replay`: the seat the room waits on is loading the match again, this far (whole percent); absent otherwise. */
-  | { kind: 'stalled'; reason: StallReason | 'connecting'; seat: Seat | null; replay?: number }
+  /** `replay`: the seat the room waits on is loading the match again, this far (whole percent); absent otherwise. `loading`: it is
+   *  loading it for the first time. Never both. */
+  | { kind: 'stalled'; reason: StallReason | 'connecting'; seat: Seat | null; replay?: number; loading?: true }
   | { kind: 'desync'; tick: number }
   | { kind: 'paused'; seat: Seat; untilMs: number }
   | { kind: 'closed'; reason: string };

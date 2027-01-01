@@ -115,8 +115,7 @@ plays. So the first cut adds one **fairness limit** that reads what the server s
   a modified client can void every match by disagreeing (a mismatch records nothing), so it never records an agreed game, and a
   pool that counted only agreed rows would keep it a newcomer for ever. With the started count, a smurf plays at most 5 public
   matches in the pool, whatever it voids.
-- **Account age.** A member made less than 24 hours ago cannot queue (`member.created_at`; Q10). It costs a fresh account a day,
-  which is what makes the per-address account budget mean something here.
+- **Account age.** Not asked: a signed-in member may queue at once (GH-3241; Q10).
 - **Brigade band.** Among feasible pairs in the first 30 s, the closer band wins a tie. After 30 s the band is ignored, and after
   60 s so is the newcomer pool.
 
@@ -182,6 +181,7 @@ browser ◀── matched{code, seat, ticket} ── queue socket closed ── 
   name, as A3 does. No id travels from the client; the member comes from the cookie.
 - **Messages to the client:** the ranked design's set (`queued`, `band`, `found`, `matched`, `requeued`, `closed`), with reasons
   `cap`, `switch`, `full`, `build`, `cooldown`, `daily`, `busy`, `signin`, `new`, `locked`, `idle`.
+  `new` is no longer sent (GH-3241); it stays in the list so that every page can read it.
 - **`create-public` cannot be reached from the internet.** `handleMatch`'s path rule forwards only fixed actions, and the relay
   has no routes of its own; a test pins that a public request for the internal path is refused.
 - **Eviction and deploys.** The object holds nothing in memory it cannot lose: entries are in socket attachments, counts and
@@ -209,7 +209,7 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 
 | Invocation | D1 statements | Notes |
 |---|---|---|
-| `GET /api/queue/ws` (game Worker) | **at most 7**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), the member's identity rows (1: `provider` and `subject`, to compute the lock key, §7 item 3), eligibility (1: band, agreed wins, account age, the queue lock, tester status and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `queue_lock`, `queue_tester`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
+| `GET /api/queue/ws` (game Worker) | **at most 7**: the session (1, plus 2 for the sliding refresh when due), `flags.casual` (1, cached 60 s in the isolate), the member's identity rows (1: `provider` and `subject`, to compute the lock key, §7 item 3), eligibility (1: band, agreed wins, the queue lock, tester status and today's public count, in one query over `member`, `brigade_state` or `campaign_state`, `queue_lock`, `queue_tester`, `match_seat` and `rate_day`), `SeatMemberInfo` (1) | refused before any statement when Origin or `QUEUE_LIMIT` fails; **fails CLOSED** (an error or a timeout refuses the join) |
 | A message on the queue socket (object) | 0 | entries and cooldowns live in the object |
 | The pairing alarm (object) | **at most 34**: `flags.casual` re-read (1), then for each mint the lock, deletion and tester re-check for both members (1: `queue_lock` by the two entries' lock keys, `member` by their ids and, while the switch reads `'testers'`, `queue_tester` by their ids, in one query), the `rooms/all` bump (1), and a give-back of that place when the mint fails (1): 2 a mint, 3 when it fails (slice 1 as built), **at most 8 mints a wake**, so at most 1 + 8 x 3 = 25 with every mint failing on a 400 (one create a mint) and 17 when all succeed. **One wake is also bounded (GH-2234 N3): at most 45 outside calls (D1 statements and relay requests, under Free's 50 subrequests) and 45 s.** A mint starts only if its worst case fits (8 calls, 20 s); a 503 on every attempt is five creates a mint, so a wake stops at 5 mints (1 + 5 x 3 = 16 statements) and the rest wait for the next alarm, set at once. The post-mint checks follow the same allowance (`matchmaker.test.ts`, "a wake in which EVERY create-public fails" and "GH-2234 N3"). **As built (GH-2892):** a check that finds a room over without starting spends one more statement (its refund), so a check starts only when its poll and its refund both fit (`calls + 2 <= 45`); measured in `queue/public-limits.test.ts`: 8 mints and 8 refunds in one wake is 25 statements, and every create failing is 31 statements and exactly 45 outside calls (6 checks fit, the rest wait) | a ninth feasible pair waits for the next alarm, set at once; 8 mints is also 8 of Free's 50 subrequests; the object's own count is checked first (§3.4) |
 | The room's end (relay) | A3's record, unchanged (`RECORD_ROWS` 4 plus its reads), plus a refund of 2 statements when a public room ends before tick 0 (**as built, GH-2892: 1 statement**, the `rate_day` give-back, in the object's check; the object's own daily count is its `offer` rows, which cost no row, so it has nothing to give back) | already budget-tested; the refund is new (§3.4) |
@@ -219,10 +219,10 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 (4 rows a pairing; **as built, GH-2892: none of their own, and per MEMBER only**: the count is the `offer` rows' `day` column with their member hashes, kept for the UTC day and swept after it, and a refunded room drops out of it by its `outcome`; the per-`netKey` count is dropped from this slice by the lead's ruling of 21 Dec 2026, and no stored row carries an address key), the started-match count for the newcomer pool, `busy` (a member in a live public room), the requeue nonces it
 has spent, and the daily public count. Rows are keyed by an HMAC of the member id under a key derived from `TICKET_SECRET`, never
 the raw id, and the object's daily alarm deletes what has expired: nonces after 10 minutes, cooldowns after an hour without a new
-one, daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer: it stops at 5 and is
+one (the clean-up is hourly, so within two hours), daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer: it stops at 5 and is
 KEPT there, swept after 180 days without a match (slice 1 as built: a deleted row would read 0, and a member who voided every
 match would be a newcomer again, against §2.2). An account deletion therefore leaves the day's hashed counts and at most one
-started-count row (an HMAC and a number, which nothing links back to a deleted member), for at most 180 days; the slice 4
+started-count row (an HMAC, a number and the day the last match started, which nothing links back to a deleted member), for at most 180 days; the slice 4
 `/privacy` paragraph says so. Entries never touch storage: they live in socket
 attachments (at most 2 KiB each). PR 1894's model pins at most 2 rows and 1 alarm a pairing for the entry side, with the "lazy
 alarm" rule: a pending alarm that is no later than the wanted moment is left alone.
@@ -315,9 +315,9 @@ ruling, 15 Dec):
 - **On Free the queue is a trial, not a service.** It is cheap to run. Thirty public matches a day is roughly one busy evening
   hour for a small pool and minutes for a large one. When the places are spent, every `join` gets `closed{cap, until}`. The client
   does not retry before `until`, and the screen offers the computer and a friend room (§5.4).
-- **After the cap, refusals must stay cheap.** The eligibility query reads the day's public count, the queue lock and the account
-  age, so `cap`, `switch`, `signin`, `new` and `locked` are refused in the game Worker: one Worker request and a few D1 reads, no
-  DO request. `daily`, `cooldown`, `busy` and `full` live in the object and cost one DO request each. At `QUEUE_LIMIT`'s 6 a
+- **After the cap, refusals must stay cheap.** The eligibility query reads the day's public count and the queue lock,
+  so `cap`, `switch`, `signin`, `locked` and an address's `daily` are refused in the game Worker: one Worker request and a
+  few D1 reads, no DO request. A member's `daily`, `cooldown`, `busy` and `full` live in the object and cost one DO request each. At `QUEUE_LIMIT`'s 6 a
   minute that is at most 8,640 DO requests a day from one address that ignores `until`, about 9% of Free's allowance; the
   existing `WS_LIMIT` already exposes more.
 - **Paid does not remove the need for a cap.** The uncapped column is what the throughput would cost. The relay note's spend
@@ -410,11 +410,11 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | Lock or deletion during a wait | re-checked at each mint (§3.3) | a locked member's entry is closed `closed{locked}` at the next wake |
 | Messages per entry, over its whole life | object | 40 (the protocol needs about 4); then the socket is closed |
 | Public matches per address a day | D1 `rate_day` `queue-ip` (`netKey`), in the public charge (GH-2910) | 6, matches made, not started |
-| Account age | game Worker | 24 hours (`closed{new}`) |
+| Account age | game Worker | not asked (GH-3241) |
 
 **Not stored:** no address (only the daily keyed hash, in the entry for the wait and in the object's daily count), no continent,
-nothing in a URL. `/privacy` gains a paragraph for the queue: the hashed address and daily counts (kept a day), cooldowns (an
-hour), and the identity lock (§7, its term). That text is part of slice 4.
+nothing in a URL. `/privacy` gains a paragraph for the queue: the hashed address and daily counts (kept a day), cooldowns (up to
+two hours), and the identity lock (§7, its term). That text is part of slice 4.
 Public docs name limits and policies, never a method for defeating them (the PM design's §3.3).
 
 ---
@@ -441,11 +441,10 @@ Public docs name limits and policies, never a method for defeating them (the PM 
 1. **Says so on Set up** (§5.1): a stranger's game could show them your units.
 2. **Keeps the stakes at zero.** Unrated, no coins (versus pays 0 under A3), standard kit, no leaderboard. A cheater wins a W-L
    line on their own profile and nothing else.
-3. **Makes cheating cost an identity, not just an account.** Members only, a 24-hour account age, reports keyed on the public id
+3. **Makes cheating cost an identity, not just an account.** Members only, reports keyed on the public id
    (slice 4), and a queue lock keyed on the IDENTITY, kept through an account deletion for the lock's term. Without that,
    deleting the account and signing in again with the same Google account makes a new member with no lock and a fresh newcomer
-   status. Keeping a key through deletion is a privacy trade-off, and it is the lead's (Q9). Making many Google accounts is
-   still possible; the per-address account budget and the account age slow it.
+   status. Keeping a key through deletion is a privacy trade-off, and it is the lead's (Q9).
 
    **The lock key is new; the tombstones cannot carry it.** A deletion tombstone is `tomb:` + `id_hash`, and `id_hash` is
    `sha256(public_id)` (`account/member.ts`, `account/delete.ts`). A re-sign-in makes a new member with a new public id, so
@@ -494,16 +493,16 @@ Public docs name limits and policies, never a method for defeating them (the PM 
      widens by a table rebuild, as migration 0004 rebuilt `coin_journal`; slice 4's lock adds `lock` the same way).
    - **Never a client value.** No `join` field, header, cookie, query parameter or stored setting says who is a tester. The
      game Worker reads it by the member id it took from the session cookie.
-   - **Checked server-side in the same read** as members-only and the account age: the eligibility query gains
+   - **Checked server-side in the same read** as members-only: the eligibility query gains
      `EXISTS (SELECT 1 FROM queue_tester WHERE member_id = ?1)`, so the upgrade stays at 7 statements (§3.3). Members-only is
      the cookie, which comes first; a guest never reaches the query.
-   - **It narrows, it never waives.** A tester still passes the account age, the caps, the cooldowns, the daily limits and,
+   - **It narrows, it never waives.** A tester still passes every other check and,
      once slice 4 ships, the lock. A non-tester under `'testers'` gets `closed{switch}`, the same answer as a closed queue, so
      the reply does not say a list exists or who is on it.
    - **Reason order.** The switch, the tester clause included, is decided first: a non-tester gets `closed{switch}` even when
-     the day's places are spent, the account is new or the member is locked, so no later reason (`cap`, `new`, `locked`,
-     `cooldown`, `daily`) tells a non-tester anything about the queue. The eligibility query returns every fact in its one
-     row; the Worker applies them in that fixed order.
+     the day's places are spent or the member is locked, so no later reason (`cap`, `locked`, `cooldown`, `daily`) tells a
+     non-tester anything about the queue. The eligibility query returns every fact in its one row; the Worker applies them
+     in one fixed order: the switch, the tester list, `locked`, `cap`, `daily`.
    - **During a wait.** The mint's re-check reads `queue_tester` for both members in its one query while the switch reads
      `'testers'`, so a tester removed while waiting is closed `closed{switch}` at the next wake.
    - **After slice 4 ships.** When the lead sets `'open'`, the list is no longer read and gates no one, but it is KEPT:
@@ -581,11 +580,12 @@ put back. Oracles take literals.
 | Under `'testers'`, a member not on `queue_tester` gets `closed{switch}` with no DO request; a member on it reaches the object | Drop the tester clause from the eligibility query: red |
 | Before slice 4, `flags.casual = 'open'` admits a tester and refuses a non-tester (`casualMode` has no `open` result) | Map `'open'` to every member in `casualMode`: red |
 | Tester status comes from D1 alone: a `join` field, header or query naming the member a tester changes nothing | Read a `tester` field from the join: red |
-| A tester made 23 hours ago is refused `closed{new}` | Return early for a tester before the other gates: red |
+| An account made a second ago is let in, and meets every other check (GH-3241) | Refuse it by `created_at`: red |
+| With two reasons at once the door gives the earlier: `locked` before `cap`, `cap` before `daily` | Swap the two: red |
 | A tester removed during a wait is closed `closed{switch}` at the next wake | Read the list only at the upgrade: red |
 | The eligibility read is still one statement, the upgrade at most 7 | Read `queue_tester` in its own statement: the meter goes red |
 | Adding and removing a tester is journalled (`admin_action`, `tester`) and refused while `flags.admin` is closed | Skip the journal insert: red |
-| Under `'testers'`, a non-tester with the day's cap spent (and, separately, a non-tester made 23 hours ago) gets `closed{switch}`, never `closed{cap}` or `closed{new}` | Apply the cap before the tester clause: red |
+| Under `'testers'`, a non-tester with the day's cap spent (and, separately, a non-tester made a second ago) gets `closed{switch}`, never `closed{cap}` | Apply the cap before the tester clause: red |
 | Deleting an account removes its `queue_tester` row: a real `DELETE FROM member` on the ACCOUNTS migrations with foreign keys enforced (`accountHarness({ foreignKeys: true })`, as D1 runs), then a count of 0 | Declare `member_id` without `ON DELETE CASCADE`: the delete is refused or leaves the row, red |
 | The member's export lists tester status and `added_at`, and never `added_by` | Export the table's every column: red |
 | At most 34 D1 statements in a pairing wake with 20 feasible pairs, run with the switch reading `'testers'` (the re-check's widest form) | Read `queue_tester` in its own statement at each mint: the statement count goes red |
@@ -609,7 +609,7 @@ put back. Oracles take literals.
 | The lock key is the keyed HMAC of §7 item 3, not a bare hash | Compute it as `sha256(provider + ":" + subject)`: a test that recomputes the bare hash from a known subject must NOT find the row, and goes red |
 | Another provider's identity with the same subject string is not locked | Drop the `provider` from the HMAC input: red |
 | The lock expires at its term, and `/privacy` states the hash and the term | Make the lock permanent: the expiry test goes red |
-| The account-age gate refuses a member made 23 hours ago and admits one made 25 hours ago | Compare against `last_seen` instead of `created_at`: red |
+| A member made a second ago and one made 25 hours ago are both let in, whatever the day they were last seen (GH-3241) | Refuse by `created_at` or by `last_seen`: red |
 | `'open'` admits a non-tester only with `QUEUE_LOCK_PEPPER` bound; unbound, it admits testers alone and logs the cause | Treat a missing pepper as an empty key: the unbound-secret test admits the non-tester and goes red |
 | Under `'open'`, a locked tester is refused `closed{locked}` | Let tester status skip the lock read: red |
 | The `/stats` switch refuses "open to all members" while `casualMode` would not honour it | Write the row unconditionally: red |
@@ -652,9 +652,8 @@ The recommendation comes first in each.
 9. **A queue lock that outlives an account deletion.** **Recommended: yes, for the lock's term** (30 days for a first lock), keyed
    on HMAC-SHA256 of the provider and subject under a new secret, `QUEUE_LOCK_PEPPER` (§7 item 3; the deletion tombstones key on
    `sha256(public_id)` and cannot carry it), and stated on `/privacy` (§7). Without it, a lock is undone by
-   deleting the account and signing in again. *Alternative:* the lock dies with the account, and the queue relies on the account
-   age and the per-address budget.
-10. **The account age to queue.** **Recommended: 24 hours.** *Alternative:* none, or a first finished mission instead.
+   deleting the account and signing in again. *Alternative:* the lock dies with the account.
+10. **The account age to queue.** **Ruled (GH-3241): none.** A signed-in member may queue at once.
 
 ---
 

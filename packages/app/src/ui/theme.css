@@ -9530,6 +9530,12 @@ fieldset.rl-versus__maps {
   justify-items: start;
   margin-top: var(--s4);
 }
+/* Find an opponent, first on the page. */
+.rl-versus__public:first-child {
+  margin-top: 0;
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--panel-rule); /* px-ok */
+}
 .rl-versus__cpu-note,
 .rl-versus__cpu-msg {
   margin: 0;
@@ -9609,6 +9615,7 @@ fieldset:disabled .rl-specials__row { cursor: not-allowed; opacity: var(--disabl
 .rl-versus__public-waited,
 .rl-versus__public-band,
 .rl-versus__public-count,
+.rl-versus__public-same-line,
 .rl-versus__public-countdown,
 .rl-versus__public-status,
 .rl-versus__public-why {
@@ -9618,6 +9625,7 @@ fieldset:disabled .rl-specials__row { cursor: not-allowed; opacity: var(--disabl
 }
 .rl-versus__public-notice,
 .rl-versus__public-count,
+.rl-versus__public-same-line,
 .rl-versus__public-why,
 .rl-versus__public-reach {
   font-size: var(--t-s);

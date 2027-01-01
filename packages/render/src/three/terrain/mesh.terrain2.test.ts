@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GroundMaterial, LAND_GRAIN_SLOTS, LAND_HEADER_GLSL, TERRAIN2_HEADER_GLSL, setLandTones, terrain2BlendGlsl } from './mesh';
+import { legacyTwinSlot } from '../node-material-adoption';
 import { landMoves } from './land-field';
 import { buildMacroField } from './control-map';
 import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_NO_HEIGHT, T2_SOIL_HI, T2_SOIL_LO, T2_SOIL_TONE } from './terrain2';
@@ -384,5 +385,51 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
     expect(landMoves(1, 0, 0)).toEqual({ rock: 1, soil: 0 });
     // Open ground has no rock weight, so a pocket byte there would move nothing (and the field writes none).
     expect(landMoves(0, 0.3, 0.5)).toEqual({ rock: 0, soil: 0.3 });
+  });
+});
+
+describe('GH-3392 land.ground "pasture": the limestone is its own program on top of the land one', () => {
+  const landMat = new GroundMaterial({ terrain2: true, soilSoft: true, land: true });
+  const limeMat = new GroundMaterial({ terrain2: true, soilSoft: true, land: true, limestone: true });
+  const land = frag(landMat);
+  const lime = frag(limeMat);
+
+  it('has its own key and two uniforms, only on a land ground, and the node path knows the key', () => {
+    // Falsify: drop `LAND_LIME_KEY` from `customProgramCacheKey`: both grounds would share one program.
+    expect(limeMat.customProgramCacheKey()).toBe('rl-ground-t2-soft-land-lime');
+    expect(new GroundMaterial({ terrain2: true, soilSoft: true, limestone: true }).customProgramCacheKey()).toBe('rl-ground-t2-soft');
+    expect(landMat.uniforms.uLandRock).toBeUndefined();
+    expect(land.src).not.toContain('uLandRock');
+    // Falsify: drop the key from `legacyTwinSlot`: the node path hides the ground.
+    expect(legacyTwinSlot(limeMat)).toBe('ground');
+    expect(() => terrain2BlendGlsl(undefined, true, false, true)).toThrow(/land field/);
+  });
+
+  it('takes the four tones through setLandTones, and draws no stone until it is handed one', () => {
+    // Falsify: write the joint's strength 0 whatever was asked.
+    expect((limeMat.uniforms.uLandRock.value as THREE.Vector4).w).toBe(0);
+    setLandTones(limeMat.uniforms, { landRock: '#808080', landRockStrength: 0.9, landJoint: '#808080', landJointStrength: 0.4 });
+    for (const [name, w] of [['uLandRock', 0.9], ['uLandJoint', 0.4]] as const) {
+      const v = (limeMat.uniforms[name].value as THREE.Vector4).toArray();
+      expect(v[3], name).toBe(w);
+      for (const c of v.slice(0, 3)) expect(c, name).toBeCloseTo(0.2158, 3);
+    }
+  });
+
+  it('adds these lines to the land program and takes none away', () => {
+    // Falsify: any edit to the limestone splices in `terrain2BlendGlsl`.
+    const a = land.src.split('\n');
+    const b = lime.src.split('\n');
+    expect(a.filter((line) => !b.includes(line))).toEqual([]);
+    expect(b.filter((line) => !a.includes(line))).toEqual([
+      'uniform vec4 uLandRock; uniform vec4 uLandJoint;',
+      'rlAtW[1] += rlAtTop * rlAtA.r * rlAtLand.a;',
+      'float rlLime = rlW0 * rlAtLand.a * rlTop;',
+      'rlW0 -= rlLime;',
+      'rlW1 += rlLime;',
+      'rlLime /= max(rlW1, 1e-4);',
+      'float rlJoint = uLandJoint.a * (1.0 - smoothstep(0.350, 0.550, rlRockH.a));',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, mix(uLandRock.rgb, uLandJoint.rgb, rlJoint), uLandRock.a * rlLime * rlW1);',
+    ]);
   });
 });

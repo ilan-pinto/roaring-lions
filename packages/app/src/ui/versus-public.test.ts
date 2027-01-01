@@ -61,6 +61,7 @@ function setup(over: Over = {}) {
   const navigated: { href: string; open: number }[] = [];
   const entered: { code: string; seat: number; ticket: string }[] = [];
   const store = memoryStore();
+  const foundSound = vi.fn();
   let clock = 1_000_000;
   const { member: who, ...rest } = over;
   const member: VersusPublicDeps['member'] = typeof who === 'function' ? who : async () => (who === undefined ? MEMBER : who);
@@ -78,6 +79,7 @@ function setup(over: Over = {}) {
     navigate: (href) => void navigated.push({ href, open: openCount() }),
     enterRoom: async (m) => void entered.push(m),
     reload: vi.fn(),
+    foundSound,
     now: () => clock,
     ...rest,
   };
@@ -86,7 +88,7 @@ function setup(over: Over = {}) {
   const dispose = showVersusPublic(stage, d);
   disposers.push(dispose);
   return {
-    d, stage, dispose, sockets, openCount, navigated, entered, store,
+    d, stage, dispose, sockets, openCount, navigated, entered, store, foundSound,
     tick: (ms: number) => { clock += ms; vi.advanceTimersByTime(ms); },
     now: () => clock,
   };
@@ -246,7 +248,7 @@ describe('the socket', () => {
 
   it('joins with the build, the ticked sides and maps, and nothing else', async () => {
     const { s } = await searching();
-    expect(s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] }]);
+    expect(s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], missed: true }]);
   });
 
   it('a socket that closes before it says anything is Closed, unreachable, with the computer and a friend', async () => {
@@ -260,11 +262,11 @@ describe('the socket', () => {
 });
 
 describe('Searching', () => {
-  it('shows the time waited, the band in words and the coarse count; offers the computer at 90 s', async () => {
+  it('shows the time waited, the band in words and the count of others; offers the computer at 30 s', async () => {
     const h = await searching();
-    h.s.say({ t: 'queued', position: 'few', requeue: 'w1' });
+    h.s.say({ t: 'queued', position: 'few', others: 0, requeue: 'w1' });
     expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Looking for a close match');
-    expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe('A few players are searching');
+    expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe('You are the only one here right now.');
     h.tick(1000);
     expect(q(h.stage, '.rl-versus__public-waited')?.textContent).toBe('Waited 1 second');
     h.s.say({ t: 'band', stage: 1 });
@@ -273,16 +275,35 @@ describe('Searching', () => {
     expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Widening the search');
     h.s.say({ t: 'band', stage: 3 });
     expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Any opponent');
-    h.s.say({ t: 'queued', position: 'many' });
-    expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe('Many players are searching');
+    // The count changes by the server's own word, and the page sends nothing for it.
+    for (const [others, words] of [[1, '1 other player is searching'], [2, '2 others are searching'], [9, '9 others are searching'], [10, '10 or more others are searching'], [0, 'You are the only one here right now.']] as const) {
+      h.s.say({ t: 'count', others });
+      expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe(words);
+    }
+    expect(h.s.msgs()).toHaveLength(1);
+    expect(h.sockets).toHaveLength(1);
     expect(q<HTMLButtonElement>(h.stage, 'button.rl-versus__public-cpu')?.hidden).toBe(true);
-    h.tick(88_000);
+    h.tick(28_000);
     expect(q<HTMLButtonElement>(h.stage, 'button.rl-versus__public-cpu')?.hidden).toBe(true);
     h.tick(1000);
-    expect(q(h.stage, '.rl-versus__public-waited')?.textContent).toBe('Waited 1 minute 30 seconds');
+    expect(q(h.stage, '.rl-versus__public-waited')?.textContent).toBe('Waited 30 seconds');
     expect(q<HTMLButtonElement>(h.stage, 'button.rl-versus__public-cpu')?.hidden).toBe(false);
     // The search goes on until the button is pressed.
     expect(h.s.closed).toBe(false);
+  });
+
+  it('says from the start that one connection is not matched, and offers a room, whatever the count', async () => {
+    const h = await searching();
+    const said = (): string | undefined => q(h.stage, '.rl-versus__public-same-line')?.textContent ?? undefined;
+    const words = "Players on the same internet connection aren't matched here. To play someone on your Wi-Fi, open a room and send them the code.";
+    expect(said()).toBe(words);
+    const friend = q<HTMLAnchorElement>(h.stage, 'a.rl-versus__public-friend');
+    expect(friend?.textContent).toBe('Play with a friend');
+    expect(friend?.getAttribute('href')).toBe('/versus');
+    for (const others of [0, 1, 10]) {
+      h.s.say({ t: 'count', others });
+      expect(said()).toBe(words);
+    }
   });
 
   it('Cancel says leave, closes the socket and goes back to Set up', async () => {
@@ -326,6 +347,106 @@ describe('"Play the computer"', () => {
     await flush();
     click(h.stage, 'button.rl-versus__public-cpu');
     expect(h.navigated).toEqual([{ href: '/skirmish?map=beit_sahwan_outskirts&side=kdf', open: 0 }]);
+  });
+});
+
+describe('Found: the sound and the tab title', () => {
+  const FOUND = 'Opponent found! Roaring Lions';
+  /** Searching, with the page's own title in place, then an offer. */
+  const offered = async (over: Parameters<typeof setup>[0] = {}) => {
+    document.title = 'Roaring Lions';
+    const h = await searching(over);
+    expect(h.foundSound).not.toHaveBeenCalled();
+    expect(document.title).toBe('Roaring Lions');
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    return h;
+  };
+
+  it('one sound, and the title says it for as long as the player has not answered', async () => {
+    const h = await offered();
+    expect(h.foundSound).toHaveBeenCalledTimes(1);
+    expect(document.title).toBe(FOUND);
+    h.tick(14_000);
+    expect(document.title).toBe(FOUND);
+    expect(h.foundSound).toHaveBeenCalledTimes(1);
+  });
+
+  it('Accept puts the title back at once', async () => {
+    const h = await offered();
+    click(h.stage, '.rl-versus__public-accept');
+    expect(document.title).toBe('Roaring Lions');
+  });
+
+  it('the time running out puts it back, with no word from the server', async () => {
+    const h = await offered();
+    h.tick(15_000);
+    expect(document.title).toBe('Roaring Lions');
+  });
+
+  it('a confirmed Decline puts it back; the question alone does not', async () => {
+    const h = await offered();
+    click(h.stage, '.rl-versus__public-decline');
+    expect(document.title).toBe(FOUND);
+    document.querySelector<HTMLButtonElement>('.rl-confirm__yes')!.click();
+    await flush();
+    expect(document.title).toBe('Roaring Lions');
+  });
+
+  // A hidden tab's timers may be held back for a minute: the server's own word must end it too.
+  it.each<QueueServerMsg>([{ t: 'requeued' }, { t: 'closed', reason: 'cooldown', until: 2_000_000 }, { t: 'matched', code: 'ABCDEF', seat: 0, ticket: 'tk', requeue: 'rq' }])('the server saying $t puts it back', async (m) => {
+    const h = await offered();
+    h.s.say(m);
+    expect(document.title).toBe('Roaring Lions');
+  });
+
+  it('leaving the screen puts it back; a second offer sounds again', async () => {
+    const h = await offered();
+    h.s.say({ t: 'requeued' });
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    expect(h.foundSound).toHaveBeenCalledTimes(2);
+    expect(document.title).toBe(FOUND);
+    h.dispose();
+    expect(document.title).toBe('Roaring Lions');
+  });
+});
+
+describe('Find another opponent searches at once', () => {
+  it('no Set up, one member read, one socket, the ticks the player left', async () => {
+    const store = memoryStore();
+    store.setItem('lions.versus.public.prefs', JSON.stringify({ v: 1, sides: ['sarim'], maps: ['tel_marum'] }));
+    const member = vi.fn(async () => MEMBER);
+    const h = setup({ searchNow: true, member, storage: () => store });
+    await flush();
+    expect(q(h.stage, '.rl-versus__public-search')).toBeNull();
+    expect(h.sockets).toHaveLength(1);
+    h.sockets[0]!.open();
+    expect(h.sockets[0]!.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['sarim'], maps: ['tel_marum'], missed: true }]);
+    expect(member).toHaveBeenCalledTimes(1);
+    // Cancel is Set up, as in any search.
+    click(h.stage, '.rl-versus__public-cancel');
+    expect(q(h.stage, '.rl-versus__public-search')).not.toBeNull();
+    expect(h.openCount()).toBe(0);
+  });
+
+  it('a player who has played the day out is refused before any search, told when it opens, and not asked for again', async () => {
+    const h = setup({ searchNow: true });
+    await flush();
+    h.sockets[0]!.open();
+    h.sockets[0]!.say({ t: 'closed', reason: 'daily', until: h.now() + 3_600_000 });
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toMatch(/^You have played today's public matches\. Back at /);
+    expect(h.openCount()).toBe(0);
+    // The next "Find another opponent" of the day opens no socket at all.
+    const again = setup({ searchNow: true, now: h.now });
+    await flush();
+    expect(q(again.stage, '.rl-versus__public-reason')?.textContent).toMatch(/^You have played today's public matches\./);
+    expect(again.sockets).toHaveLength(0);
+  });
+
+  it('a player signed out meanwhile is asked to sign in, with no socket', async () => {
+    const h = setup({ searchNow: true, member: null });
+    await flush();
+    expect(q(h.stage, '.rl-versus__public-signin')).not.toBeNull();
+    expect(h.sockets).toHaveLength(0);
   });
 });
 
@@ -378,7 +499,7 @@ describe('Found', () => {
     expect(no).not.toBeNull();
     no!.click();
     await flush();
-    expect(h.s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] }]);
+    expect(h.s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], missed: true }]);
     expect(q<HTMLButtonElement>(h.stage, '.rl-versus__public-accept')?.disabled).toBe(false);
     expect(q<HTMLButtonElement>(h.stage, '.rl-versus__public-decline')?.disabled).toBe(false);
   });
@@ -395,7 +516,7 @@ describe('Found', () => {
     click(h.stage, '.rl-versus__public-cancel');
     await pressSearch(h.stage);
     h.sockets[1]!.open();
-    expect(h.sockets[1]!.msgs()[0]).toEqual({ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], requeue: 'wait-tok' });
+    expect(h.sockets[1]!.msgs()[0]).toEqual({ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], missed: true, requeue: 'wait-tok' });
   });
 });
 
@@ -784,6 +905,12 @@ describe('parseQueueMsg (GH-2691)', () => {
   it('takes a whole matched', () => {
     expect(parseQueueMsg(JSON.stringify(matched))).toEqual(matched);
   });
+  it('reads a count from 0 to 10 and refuses anything else; a queued with a bad count is still a queued', () => {
+    expect(parseQueueMsg('{"t":"count","others":0}')).toEqual({ t: 'count', others: 0 });
+    expect(parseQueueMsg('{"t":"count","others":10}')).toEqual({ t: 'count', others: 10 });
+    for (const bad of ['-1', '11', '1.5', '"2"', 'null']) expect(parseQueueMsg(`{"t":"count","others":${bad}}`), bad).toBeNull();
+    expect(parseQueueMsg('{"t":"queued","position":"few","others":99}')).toEqual({ t: 'queued', position: 'few' });
+  });
   it('refuses a matched with no ticket, or an empty one', () => {
     expect(parseQueueMsg(JSON.stringify({ t: 'matched', code: 'QRSTUV', seat: 1, requeue: 'r' }))).toBeNull();
     expect(parseQueueMsg(JSON.stringify({ ...matched, ticket: '' }))).toBeNull();
@@ -792,6 +919,18 @@ describe('parseQueueMsg (GH-2691)', () => {
 });
 
 describe('Closed', () => {
+  it('the free first miss: no "No public match right now", and Search again opens a new search at once', async () => {
+    const h = await searching();
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    h.tick(15_000);
+    h.s.say({ t: 'closed', reason: 'missed' });
+    expect(h.stage.textContent).not.toContain('No public match right now');
+    expect(h.openCount(), 'out of the queue until the player asks').toBe(0);
+    click(h.stage, '.rl-versus__public-again');
+    click(h.stage, '.rl-versus__public-search');
+    await flush();
+    expect(h.openCount()).toBe(1);
+  });
   const words: [string, string][] = [
     ['switch', 'Public matches are closed right now.'],
     ['new', 'Your account is too new for public matches. Try again tomorrow.'],
@@ -800,6 +939,7 @@ describe('Closed', () => {
     ['full', 'The queue is full. Try again in a minute.'],
     ['build', 'A new version of the game is out.'],
     ['cooldown', 'Cooling down after a declined match.'],
+    ['missed', 'You missed a match. You can search again now. Next time today there is a short wait.'],
     ['daily', "You have played today's public matches."],
     ['busy', 'You are already in a public match.'],
     ['locked', 'This account cannot join public matches.'],
@@ -838,7 +978,7 @@ describe('Closed', () => {
 
 describe('i18n', () => {
   it('walking every state asks for no key the catalogue lacks', async () => {
-    const reasons = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'] as const;
+    const reasons = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'missed', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'] as const;
     const out = setup({ member: null });
     await flush();
     out.dispose();

@@ -10,6 +10,7 @@
  */
 import type { VersusDeps } from '../ui/versus';
 import type { VersusPublicDeps } from '../ui/versus-public';
+import { takeSearchAsk } from '../net/search-ask';
 import { routes, VERSUS_PUBLIC_PATH } from './links';
 import type { RouteDef } from './router';
 
@@ -22,8 +23,8 @@ export interface VersusRouteDeps {
   loadVersus: () => Promise<Pick<typeof import('../ui/versus'), 'showVersusRoom' | 'openPublicRoom'>>;
   loadVersusPublic: () => Promise<Pick<typeof import('../ui/versus-public'), 'showVersusPublic'>>;
   versusDeps: VersusDeps;
-  /** The queue screen's deps, less `enterRoom`, which is the lobby's own hand-over (`openPublicRoom`). */
-  publicDeps: () => Omit<VersusPublicDeps, 'enterRoom'>;
+  /** The queue screen's deps, less `enterRoom`, which is the lobby's own hand-over (`openPublicRoom`), and `searchNow`, the route's. */
+  publicDeps: () => Omit<VersusPublicDeps, 'enterRoom' | 'searchNow'>;
 }
 
 export function versusRoutes(d: VersusRouteDeps): RouteDef[] {
@@ -32,6 +33,7 @@ export function versusRoutes(d: VersusRouteDeps): RouteDef[] {
       name: 'versus-public',
       pattern: VERSUS_PUBLIC_PATH,
       mount: async (host, req) => {
+        const searchNow = takeSearchAsk();
         const open = d.accountsOn ? await d.queueOpen().catch(() => false) : false;
         if (open !== true) {
           // Not offered: this screen does not exist. Leave softly once the router has finished mounting.
@@ -39,7 +41,7 @@ export function versusRoutes(d: VersusRouteDeps): RouteDef[] {
           return () => {};
         }
         const [{ showVersusPublic }, { openPublicRoom }] = await Promise.all([d.loadVersusPublic(), d.loadVersus()]);
-        return showVersusPublic(host, { ...d.publicDeps(), enterRoom: (m, signal) => openPublicRoom(m, d.versusDeps, signal) });
+        return showVersusPublic(host, { ...d.publicDeps(), searchNow, enterRoom: (m, signal) => openPublicRoom(m, d.versusDeps, signal) });
       },
     },
     // Room codes are upper case; a link typed in lower case is the same room.
