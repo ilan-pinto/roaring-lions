@@ -1,6 +1,0 @@
-{
-  "$comment": "Approved by the lead on 24 Dec 2026 (GH-3097).",
-  "units": [],
-  "rules": [],
-  "fixes": ["Anti-tank teams firing from inside a building launch the missile from where they stand, on their floor."]
-}
