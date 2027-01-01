@@ -145,8 +145,8 @@ describe('GH-3187 land.outline: without the key nothing changes', () => {
 });
 
 describe('GH-3187 land.outline: the maps that carry it', () => {
-  it('the four Tel Marum maps and the seven hill maps ask for strong ends, and no other map asks for any', () => {
-    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual([...TEL_MARUM, ...HILLS].map((id) => `${id} strong`).sort());
+  it('the four Tel Marum maps and the eight hill maps ask for strong ends, and no other map asks for any', () => {
+    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual([...TEL_MARUM, ...HILLS, 'long_crest'].map((id) => `${id} strong`).sort());
   });
 });
 
