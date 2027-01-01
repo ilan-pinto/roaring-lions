@@ -26,6 +26,7 @@ import { TILE_W, TILE_H } from '../../project';
 import { composite, quantise, groundTone, quantisePalette } from './tones';
 import { tileHash } from '../../tile-hash';
 import { barStones, crustCracks } from './low-marks';
+import { PASTURE_GRASS_OFF, pastureShares } from './pasture';
 import { CLAMP_LIMIT, clampCenterToTile } from './clamp';
 import {
   DECOR_ROAD,
@@ -681,11 +682,14 @@ export function scatterTileEmitter(
         } else if (tones.scatter === 'sward') {
           // Sward blades (renderer.ts:1577-1596).
           const n = 8 + Math.floor(rnd * 7);
+          const stone = input.pasture === true ? pastureShares(input) : null;
           for (let k = 0; k < n; k++) {
             const a = tileHash(x * 19 + k * 7, y * 23 + k * 5);
             const b = tileHash(x * 41 + k * 3, y * 7 + k * 11);
             const px = (a - 0.5) * (TILE_W - 12);
             const py = (b - 0.5) * (TILE_H - 6);
+            // GH-3392: no blade stands on limestone.
+            if (stone !== null && stone.rockAt(x + 0.5 + px / TILE_W + py / TILE_H, y + 0.5 + py / TILE_H - px / TILE_W) > PASTURE_GRASS_OFF) continue;
             const bh = 2.6 + a * 1.8;
             const bladeHex = quantise(
               composite(baseHex, b > 0.4 ? tones.bladeLit : tones.bladeShade, 0.6 + a * 0.3),
@@ -700,7 +704,7 @@ export function scatterTileEmitter(
           // earth-toned diamond dropped onto grass read as a polka dot, not
           // dirt -- the same complaint the stone-grain disc drew, for the
           // same reason (a hard-edged flat quad on a now-textured ground).
-          if (rnd > 0.84 && coverHere === 0) {
+          if (rnd > 0.84 && coverHere === 0 && !(stone !== null && stone.rockAt(x + 0.5, y + 0.5) > PASTURE_GRASS_OFF)) {
             // Tussock: 3 fanning strokes, approximated as one mark
             // spanning their bounding box (renderer.ts:1606-1616).
             const a = tileHash(x * 31, y * 3);

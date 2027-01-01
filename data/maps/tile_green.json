@@ -54,6 +54,7 @@
     "................................................"
   ],
   "terrain": "green",
+  "land": { "ground": "pasture" },
   "markers": {
     "kdf_start": [
       8,

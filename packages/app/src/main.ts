@@ -2962,7 +2962,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   });
   if (terrain2Choice.warning) console.warn(`[lions] ${terrain2Choice.warning}`);
   // GH-3187: a map's `land.ground: "calm"`. A map without it is handed back the same object.
-  const landGroundChoice = withLandGround(terrain2Choice.options, map, { preset: req.settings.get().video.quality, timeOfDay: tod.value }, params);
+  const landGroundChoice = withLandGround(terrain2Choice.options, map, { preset: req.settings.get().video.quality, timeOfDay: tod.value, node: gpuChoice.value !== undefined && gpuChoice.value !== 'legacy' }, params);
   if (landGroundChoice.warning) console.warn(`[lions] ${landGroundChoice.warning}`);
   const opts: RendererOptions = {
     ...landGroundChoice.options,

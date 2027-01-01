@@ -86,6 +86,7 @@ export * from './cliff-bend';
 export * from './clumps';
 export * from './land-field';
 export { lowGroundAt, lowPlanOf } from './low-ground';
+export { pastureShares } from './pasture';
 export * from './grass-field-place';
 export * from './height-blend-field';
 export * from './grass-field-cells';

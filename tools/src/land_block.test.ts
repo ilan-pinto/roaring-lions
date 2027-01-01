@@ -99,8 +99,8 @@ describe('the data gate on a land block', () => {
     expect(landFailures({ ...RIDGE, land: ALL }, 'ridge.json')).toEqual([]);
   });
 
-  it('refuses a block on any theme but the highland and arid', () => {
-    for (const terrain of ['green', 'wetland']) {
+  it('refuses a block on any theme but the highland, arid and green', () => {
+    for (const terrain of ['wetland']) {
       const out = landFailures({ ...RIDGE, terrain, land: { plants: 'clumps' } }, 'ridge.json');
       expect(out, terrain).toHaveLength(1);
       expect(out[0]).toContain(`this map's terrain is "${terrain}"`);
@@ -131,6 +131,16 @@ describe('the data gate on a land block', () => {
       'a.json: land.trees is not legal on a "arid" map: it keeps its own tree',
     ]);
     for (const land of [{ plants: 'clumps' }, { trees: 'olive' }, { ground: 'calm' }]) expect(landFailures({ ...RIDGE, land }, 'h.json'), JSON.stringify(land)).toEqual([]);
+  });
+
+  it('GH-3392: a green map\'s ground is the pasture, which it must name, and no other theme may', () => {
+    // Falsify: drop `green` from `LAND_GROUND_BY_THEME`: the first line reads the theme's refusal.
+    const green = { ...RIDGE, terrain: 'green' };
+    expect(landFailures({ ...green, land: { ground: 'pasture' } }, 'g.json')).toEqual([]);
+    expect(landFailures({ ...green, land: { plants: 'clumps' } }, 'g.json')).toEqual(['g.json: a land block on a "green" map must name ground: "pasture"']);
+    expect(landFailures({ ...green, land: { ground: 'coast' } }, 'g.json')).toEqual(['g.json: land.ground "coast" is not this theme\'s: a "green" map\'s ground is "pasture"']);
+    expect(landFailures({ ...green, land: { ground: 'pasture', soil: 0.4 } }, 'g.json')).toHaveLength(1);
+    expect(landFailures({ ...RIDGE, land: { ground: 'pasture' } }, 'h.json')).toHaveLength(1);
   });
 
   it('GH-3390, GH-3394: the three numbers of the mix are read by the arid grounds, so a highland block may not name one', () => {
@@ -173,7 +183,7 @@ describe('the data gate on a land block', () => {
     expect(GATE_LAND_THEMES).toEqual([...LAND_THEMES]);
     expect(GATE_LAND_GROUND_BY_THEME).toEqual({ ...LAND_GROUND_BY_THEME });
     // Literals: the two themes and their grounds, and every ground is a value the schema and parseMap know.
-    expect(GATE_LAND_GROUND_BY_THEME).toEqual({ highland: ['calm'], arid: ['coast', 'gravel', 'salt'] });
+    expect(GATE_LAND_GROUND_BY_THEME).toEqual({ highland: ['calm'], arid: ['coast', 'gravel', 'salt'], green: ['pasture'] });
     expect(Object.values(GATE_LAND_GROUND_BY_THEME).flat().sort()).toEqual([...LAND_VALUES.ground].sort());
   });
 
