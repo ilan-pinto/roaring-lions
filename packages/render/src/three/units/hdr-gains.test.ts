@@ -64,8 +64,8 @@ describe('the dusk team ring (GH-1403, option B)', () => {
   });
 
   it('never blooms: core alpha x the brightest team colour in ANY colour-vision variant x the gain stays under the ceiling', () => {
-    // Falsified: duskTeamRing 2.5 puts the deuteranopia/protanopia neutral (#F0E442, luminance 0.744) at 0.55 x 0.744 x
-    // 2.5 = 1.02 and this goes red; so does a ceiling at or over the bloom threshold.
+    // Falsified: duskTeamRing 2.5 puts the deuteranopia neutral (#F5EB6E, luminance 0.800) at 0.55 x 0.800 x
+    // 2.5 = 1.10 and this goes red; so does a ceiling at or over the bloom threshold.
     const team = palette.reserved.team as unknown as { colors: Record<string, string>; variants: Record<string, Record<string, string>> };
     const ringHexes = [team.colors, ...Object.values(team.variants)].flatMap((set) => [set.kedem, set.hostile, set.neutral]);
     expect(ringHexes.length).toBeGreaterThanOrEqual(12);

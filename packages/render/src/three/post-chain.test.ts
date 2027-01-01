@@ -25,6 +25,7 @@ import { GTAOPass as THREE_GTAOPass } from 'three/addons/postprocessing/GTAOPass
 import type { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { QUALITY_PRESETS } from '../quality';
 import { bloomPassFor, QuarterBloomPass } from './bloom';
+import { GroundMaterial } from './terrain/mesh';
 import type { Pass } from 'three/addons/postprocessing/Pass.js';
 
 /**
@@ -324,6 +325,24 @@ describe('createPostChain', () => {
     pass.dispose();
   });
 
+  // GH-3437: rings, rain, beams and FX are two-sided AND see-through. They stay out of the G-buffer: the two-sided stand-in is only
+  // for what was going to be drawn there anyway.
+  it('keeps a two-sided see-through mesh hidden rather than drawing it two-sided', () => {
+    const { scene, pass } = aoOverScene();
+    const ring = meshWith({ normals: true, transparent: true, depthWrite: false });
+    (ring.material as THREE.Material).side = THREE.DoubleSide;
+    const own = ring.material;
+    scene.add(ring);
+    const seen: Array<{ visible: boolean; same: boolean }> = [];
+    const renderer = fakeRendererWithShadows(scene, () => seen.push({ visible: ring.visible, same: ring.material === own }));
+    const target = new THREE.WebGLRenderTarget(8, 6);
+    pass.render(renderer, target, target, 0, false);
+    expect(seen).toEqual([{ visible: false, same: true }]);
+    expect(ring.visible).toBe(true);
+    target.dispose();
+    pass.dispose();
+  });
+
   it('leaves a mesh that was already hidden hidden', () => {
     // The restore list is "what THIS render hid", not "every non-occluder":
     // a decal pool or overlay the game had switched off must not be switched
@@ -415,6 +434,122 @@ describe('createPostChain', () => {
     expect(outlineHull.visible).toBe(true);
     target.dispose();
     pass.dispose();
+  });
+
+  // GH-3437: the override material is front-faced, so a mesh the frame draws two-sided (the textured Meshy hulls) had holes in the AO's
+  // own depth, and wore the shade of what lay under it. Such a mesh draws the G-buffer two-sided; every other keeps the override.
+  it('draws a two-sided mesh two-sided into the AO G-buffer, leaves a one-sided one alone, and gives it its material back', () => {
+    const { scene, pass, world } = aoOverScene();
+    const oneSided = meshWith({ normals: true });
+    scene.add(oneSided);
+    (world.material as THREE.Material).side = THREE.DoubleSide;
+    const own = world.material;
+    const ownOneSided = oneSided.material;
+    const seen: Array<{ two: THREE.Material; one: THREE.Material | THREE.Material[] }> = [];
+    const renderer = fakeRendererWithShadows(scene, () => seen.push({ two: world.material as THREE.Material, one: oneSided.material }));
+    const target = new THREE.WebGLRenderTarget(8, 6);
+    pass.render(renderer, target, target, 0, false);
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].two).not.toBe(own);
+    expect(seen[0].two.type).toBe('MeshNormalMaterial');
+    expect(seen[0].two.side).toBe(THREE.DoubleSide);
+    expect(seen[0].two.allowOverride).toBe(false);
+    expect(seen[0].two.blending).toBe(THREE.NoBlending);
+    expect(seen[0].one).toBe(ownOneSided);
+    expect(world.material).toBe(own);
+    target.dispose();
+    pass.dispose();
+  });
+
+  // GH-3437: the ground is two-sided for the frame as well, but drawn two-sided into the G-buffer it smeared black down the rock
+  // walls (Tel Marum). It keeps the front-faced override, as before the two-sided draw.
+  it('leaves the two-sided ground to the override, so only the other two-sided meshes are drawn from both sides', () => {
+    const { scene, pass, world } = aoOverScene();
+    const ground = new GroundMaterial();
+    world.material = ground;
+    let seen: THREE.Material | THREE.Material[] | undefined;
+    const renderer = fakeRendererWithShadows(scene, () => (seen = world.material));
+    const target = new THREE.WebGLRenderTarget(8, 6);
+    pass.render(renderer, target, target, 0, false);
+
+    expect(ground.side).toBe(THREE.DoubleSide);
+    expect(seen).toBe(ground);
+    target.dispose();
+    pass.dispose();
+    ground.dispose();
+  });
+
+  describe('GH-3437: the depth the AO upsample reads', () => {
+    type AoInternals = GTAOPass & {
+      sceneDepth: (() => THREE.DepthTexture | null) | null;
+      blendMaterial: THREE.ShaderMaterial;
+      depthTexture: THREE.DepthTexture;
+    };
+    const depthTarget = (): THREE.WebGLRenderTarget => {
+      const t = new THREE.WebGLRenderTarget(8, 6);
+      t.depthTexture = new THREE.DepthTexture(8, 6);
+      return t;
+    };
+    function drawn(source: 'write' | 'read' | 'none') {
+      const { scene, pass } = aoOverScene();
+      const ao = pass as AoInternals;
+      const write = depthTarget();
+      const read = depthTarget();
+      const held = source === 'write' ? write.depthTexture : read.depthTexture;
+      if (source !== 'none') ao.sceneDepth = () => held;
+      const copies: Array<[THREE.Texture, THREE.Texture]> = [];
+      const renderer = fakeRendererWithShadows(scene);
+      (renderer as unknown as { copyTextureToTexture: (a: THREE.Texture, b: THREE.Texture) => void }).copyTextureToTexture = (a, b) =>
+        copies.push([a, b]);
+      ao.render(renderer, write, read, 0, false);
+      return { ao, write, read, copies, uniforms: ao.blendMaterial.uniforms };
+    }
+
+    // The composite draws into the WRITE buffer: its depth cannot be sampled there, so it is copied across first.
+    it('copies the depth off the buffer the composite draws into, and samples the copy', () => {
+      const { ao, write, read, copies, uniforms } = drawn('write');
+      expect(copies).toEqual([[write.depthTexture, read.depthTexture]]);
+      expect(uniforms.tSceneDepth.value).toBe(read.depthTexture);
+      expect(uniforms.tAoDepth.value).toBe(ao.depthTexture);
+      expect(uniforms.depthTolerance.value).toBeGreaterThan(0);
+      // The surface test reads the G-buffer's own normals, and both screen axes as depth.
+      expect(uniforms.tAoNormal.value).toBe((ao as unknown as { normalRenderTarget: THREE.WebGLRenderTarget }).normalRenderTarget.texture);
+      expect((uniforms.depthPerUv.value as THREE.Vector2).x).toBeGreaterThan(0);
+      expect((uniforms.depthPerUv.value as THREE.Vector2).y).toBeGreaterThan(0);
+      ao.dispose();
+    });
+
+    it('samples the depth where it lies when it is already on the read buffer (no fog pass)', () => {
+      const { ao, read, copies, uniforms } = drawn('read');
+      expect(copies).toEqual([]);
+      expect(uniforms.tSceneDepth.value).toBe(read.depthTexture);
+      expect(uniforms.depthTolerance.value).toBeGreaterThan(0);
+      ao.dispose();
+    });
+
+    it('keeps the plain upsample when nothing hands it a depth', () => {
+      const { ao, copies, uniforms } = drawn('none');
+      expect(copies).toEqual([]);
+      expect(uniforms.depthTolerance.value).toBe(0);
+      ao.dispose();
+    });
+
+    it('a chain hands the AO pass the depth of whichever buffer the scene was drawn into', () => {
+      const chain = createPostChain(fakeRenderer(), new THREE.Scene(), new THREE.OrthographicCamera(), 800, 600, 1);
+      const ao = createAoPass(new THREE.Scene(), new THREE.OrthographicCamera(), 800, 600) as AoInternals;
+      chain.setAoPass(ao);
+      const renderPass = chain.composer.passes[0];
+      const renderer = fakeRendererWithShadows(new THREE.Scene());
+      const { renderTarget1: a, renderTarget2: b } = chain.composer;
+      renderPass.render(renderer, a, b, 0, false);
+      expect(ao.sceneDepth?.()).toBe(b.depthTexture);
+      renderPass.render(renderer, b, a, 0, false);
+      expect(ao.sceneDepth?.()).toBe(a.depthTexture);
+      expect(chain.passNames[0]).toBe('RenderPass');
+      chain.setAoPass(null);
+      ao.dispose();
+    });
   });
 
   it('runs the AO targets at AO_RESOLUTION_SCALE of the frame, through resize', () => {
