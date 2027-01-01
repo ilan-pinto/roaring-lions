@@ -15148,6 +15148,14 @@ export class Sim {
     return this.airState[i] === AIR_LANDED && (this.airWant[i] === AIR_WANT_REARM || this.airWant[i] === AIR_WANT_REARM_ORDERED);
   }
 
+  /** GH-3436: `rearming`, or gliding in to be rearmed, for the app: its attack click leaves such an aircraft alone, as
+   *  the halt or the attack-move it would get could call off the order it is holding. The glide is covered for an online
+   *  room, whose input delay applies the command after touchdown. Read-only. */
+  isRearming(id: number): boolean {
+    if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
+    return this.rearming(id) || (this.airState[id] === AIR_LANDING && this.airWant[id] === AIR_WANT_REARM);
+  }
+
   /** On a leg, or holding one until its stores are full (GH-3261): what an appended order is added to. */
   private underWay(i: number): boolean {
     return this.moving[i] === 1 || (this.sortieLive && this.airState[i] === AIR_LANDED && this.airWant[i] === AIR_WANT_REARM_ORDERED);
