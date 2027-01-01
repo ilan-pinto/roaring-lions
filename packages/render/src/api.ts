@@ -148,6 +148,11 @@ export interface TerrainTones {
    */
   cliffsRound?: 'gentle' | 'strong';
   /**
+   * GH-3389: every cliff tile is drawn one level over its own ground (a map's `land.level_rock: "stands"`), so rock lying level
+   * with the ground beside it is cut as well (`terrain/crown.ts` `drawnRidges`). Absent: it is a slab flush with the ground.
+   */
+  levelRockStands?: true;
+  /**
    * GH-3187: how much of a land block's small growth is drawn, by the player's preset (the app's `landTonesFor`). Absent on
    * High and on every map without a block: everything. `medium`: one bush of each group of scrub at a wall's foot. `low`:
    * no scrub at a wall's foot and nothing on the rims of the cut rock. Handed on as `TerrainInput.landDetail`.

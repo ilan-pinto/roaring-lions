@@ -40,6 +40,7 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
   ['qarn_hadid', '0f4e04f05937e71ae7dc0a20613eaa29b49ab545d15c3043cfc95b4e307e76f2'],
   ['qarn_hadid_2', 'e52554fff6080fac1c9ed39698e3d39c22acad58aefff58add4daedd271335f8'],
   ['qarn_hadid_3', '4f827a43defaaa0a74510cbb9cc24aa438e3d739213b2db726a6bea0cc385f23'],
+  ['long_crest', '7595e35c0032743fea0e50e5e26b5751fbe87cb4788ffb3ab9e5ad9b543a3f08'],
 ];
 
 /**
@@ -49,7 +50,8 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
  * few objects more or fewer).
  */
 const HILLS: readonly (readonly [id: string, side: number, groundToday: number, groundLand: number, decorToday: number, decorLand: number])[] = [
-  ['long_crest', 96, 287078, 311199, 6046, 4610],
+  // 4,610 objects before its start tiles were listed (`FORMED_UP` in tree-clear.ts): the trees over the force are gone.
+  ['long_crest', 96, 287078, 311199, 6046, 4604],
   // The four Umm Zeitoun maps keep their orchards' floor bare (`landTilled`): with shrub under every grove tree left out,
   // III drew 2,384 objects and IV 1,962, a third and a quarter more than today.
   ['umm_zeitoun', 48, 61153, 67249, 1784, 1517],
@@ -85,7 +87,8 @@ describe('GH-3389: a hill map\'s file carries the block and nothing else in it m
     // Falsify: change one character of a row, a level, a marker or a zone in the map's file.
     const file = shipped[id] as MapJson;
     // The files also round the rock's ends (GH-3389, step 2). This file measures the straight cut; `land-round.test.ts` the round one.
-    expect(file.land).toEqual({ ...BLOCK, outline: 'strong' });
+    // The Long Crest also stands its level rock: `land-level-rock.test.ts`.
+    expect(file.land).toEqual({ ...BLOCK, outline: 'strong', ...(id === 'long_crest' ? { level_rock: 'stands' } : {}) });
     const bare = { ...file };
     delete bare.land;
     // The key order of the file is kept by the spread, less `land`: the same text `JSON.stringify` gave before the block.

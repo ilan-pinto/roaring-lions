@@ -46,6 +46,9 @@ export function landFailures(m, label) {
   if (land.outline !== undefined && land.cliffs === undefined) {
     out.push(`${label}: land.outline curves the cut cliffs' outline, but land.cliffs is not set, so nothing is cut`);
   }
+  if (land.level_rock !== undefined && land.cliffs === undefined) {
+    out.push(`${label}: land.level_rock draws the map's level rock as cut cliffs, but land.cliffs is not set, so nothing is cut`);
+  }
   for (const key of LAND_MIX_KEYS) {
     // A number the ground does not read would draw nothing, and in a picture that is a setting that looks set.
     if (land[key] !== undefined && !LAND_MIX_GROUNDS.includes(land.ground)) {

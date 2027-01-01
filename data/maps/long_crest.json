@@ -10,7 +10,8 @@
     "outline": "strong",
     "plants": "clumps",
     "ground": "calm",
-    "trees": "olive"
+    "trees": "olive",
+    "level_rock": "stands"
   },
   "markers": {
     "centre": [47, 47],

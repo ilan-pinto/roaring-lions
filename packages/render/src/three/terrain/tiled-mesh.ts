@@ -55,6 +55,65 @@ export interface TiledMeshData {
   readonly indexStart: Uint32Array;
 }
 
+/** One tile's finished geometry, its indices counted from its own first vertex. */
+export interface TilePiece {
+  readonly positions: Float32Array;
+  readonly colors: Float32Array;
+  readonly indices: Uint32Array;
+  readonly normals?: Float32Array;
+  readonly wallAlbedo?: Float32Array;
+  readonly groundUv?: Float32Array;
+}
+
+/**
+ * `emit`, with the tiles `keep` marks emitted once and copied after that (GH-3389).
+ *
+ * A chunked map holds no build, so a building that falls has its whole chunk emitted again, 1,024 tiles for the few it
+ * changed. A cut rock tile costs about thirty times an open one, and that frame's time was theirs. `kept` is the caller's: it
+ * hands the next build the pieces of the tiles that did not change (`unchangedPieces`). Kept as float32, which is what a build
+ * stores, so a copied tile gives the bytes an emitted one does.
+ */
+export function keepingTiles(emit: TileEmitter, width: number, keep: (t: number) => boolean, kept: Map<number, TilePiece>): TileEmitter {
+  return (sink, x, y) => {
+    const t = y * width + x;
+    if (!keep(t)) return emit(sink, x, y);
+    const base = sink.positions.length / 3;
+    const had = kept.get(t);
+    if (had !== undefined) {
+      for (const [name] of MESH_ATTRIBUTES) {
+        const to = sink[name];
+        const from = had[name];
+        if (to !== undefined && from !== undefined) for (let k = 0; k < from.length; k++) to.push(from[k] as number);
+      }
+      for (let k = 0; k < had.indices.length; k++) sink.indices.push((had.indices[k] as number) + base);
+      return;
+    }
+    const firstIndex = sink.indices.length;
+    emit(sink, x, y);
+    const indices = new Uint32Array(sink.indices.length - firstIndex);
+    for (let k = 0; k < indices.length; k++) indices[k] = (sink.indices[firstIndex + k] as number) - base;
+    const own = (name: AttributeName, size: number): Float32Array | undefined => {
+      const from = sink[name];
+      return from === undefined ? undefined : Float32Array.from(from.slice(base * size));
+    };
+    kept.set(t, {
+      positions: own('positions', 3) as Float32Array,
+      colors: own('colors', 3) as Float32Array,
+      indices,
+      normals: own('normals', 3),
+      wallAlbedo: own('wallAlbedo', 1),
+      groundUv: own('groundUv', 2),
+    });
+  };
+}
+
+/** The pieces of `kept` whose tiles `dirty` does not mark, in a map of their own: the last build may still be read. */
+export function unchangedPieces(kept: ReadonlyMap<number, TilePiece>, dirty: Uint8Array): Map<number, TilePiece> {
+  const out = new Map<number, TilePiece>();
+  for (const [t, piece] of kept) if (dirty[t] === 0) out.set(t, piece);
+  return out;
+}
+
 export type AttributeName = 'positions' | 'colors' | 'normals' | 'wallAlbedo' | 'groundUv';
 
 /** Every per-vertex array a terrain `MeshData` can carry, with its item

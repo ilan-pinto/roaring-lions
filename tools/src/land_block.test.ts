@@ -133,6 +133,12 @@ describe('the data gate on a land block', () => {
     for (const land of [{ plants: 'clumps' }, { trees: 'olive' }, { ground: 'calm' }]) expect(landFailures({ ...RIDGE, land }, 'h.json'), JSON.stringify(land)).toEqual([]);
   });
 
+  it('GH-3389: level rock stands only where the cliffs are cut', () => {
+    // Falsify: drop the `land.level_rock` test from validate_land.mjs: the second line reads [].
+    expect(landFailures({ ...RIDGE, land: { cliffs: 'blocks', level_rock: 'stands' } }, 'h.json')).toEqual([]);
+    expect(landFailures({ ...RIDGE, land: { level_rock: 'stands' } }, 'h.json')).toEqual(["h.json: land.level_rock draws the map's level rock as cut cliffs, but land.cliffs is not set, so nothing is cut"]);
+  });
+
   it('GH-3390, GH-3394: the three numbers of the mix are read by the arid grounds, so a highland block may not name one', () => {
     // Falsify: drop the `LAND_MIX_KEYS` loop from validate_land.mjs: the three highland lines read [].
     const arid = { ...RIDGE, terrain: 'arid' };

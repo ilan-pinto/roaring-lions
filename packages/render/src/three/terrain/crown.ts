@@ -254,13 +254,37 @@ export function lowerHumps(levels: Uint8Array, found: RidgeHumpsFound): Uint8Arr
 
 /** What a map that cuts its cliffs draws its ribs from: the humps, and the levels and the draw mask the terrain builds on. */
 export interface DrawnRidges {
-  readonly humps: RidgeHumps;
-  /** `lowerHumps` of the elevation asked with. */
+  /** Null on a map that has no rib and only stands its rock (`standRock`). */
+  readonly humps: RidgeHumps | null;
+  /** `lowerHumps` of the elevation asked with, and `standRock` of that where the map asks for it. */
   readonly levels: Uint8Array;
   readonly count: number;
 }
 
-const DRAWN_RIDGES = new WeakMap<Uint8Array, { decor: Uint8Array; bend: RoundStrength | undefined; summits: Uint8Array | null; drawn: DrawnRidges | null }>();
+/**
+ * GH-3389: how far a map's rock is drawn over its own ground where its block says so (`land.level_rock: "stands"`), in levels.
+ *
+ * The cut needs a drop (`cliffContext`). A band of rock that runs along a contour has none: it lies level with the ground on
+ * both sides, and was drawn as a flat slab, while the bands that cross the slope beside it were cut cliffs (long_crest: 178 of
+ * its 310 rock tiles). All of the map's rock is raised and not those bands alone: raised alone, they stood a step over the cut
+ * rock they run into.
+ *
+ * One level, 0.77 m, the height of the cut rock on the slope. The sim sees every blocked tile two levels over its own ground
+ * (`BLOCK_RISE`), so what is drawn stays under what blocks sight and hides nothing the sim can see.
+ */
+export const LEVEL_ROCK_RISE = 1;
+
+/** Copy of `levels` with every `^` tile `LEVEL_ROCK_RISE` higher, but a crown (it has its own lift) and a hump. At most 9. */
+export function standRock(levels: Uint8Array, decor: Uint8Array, crown: Uint8Array | null, humps: RidgeHumps | null): Uint8Array {
+  const out = new Uint8Array(levels);
+  for (let i = 0; i < out.length; i++) {
+    if (decor[i] !== DECOR_RIDGE || (crown !== null && crown[i] !== 0) || (humps !== null && humps.mask[i] !== 0)) continue;
+    out[i] = Math.min(9, (out[i] as number) + LEVEL_ROCK_RISE);
+  }
+  return out;
+}
+
+const DRAWN_RIDGES = new WeakMap<Uint8Array, { decor: Uint8Array; bend: RoundStrength | undefined; stands: boolean; summits: Uint8Array | null; drawn: DrawnRidges | null }>();
 
 function sameMask(a: Uint8Array | null, b: Uint8Array | null): boolean {
   if (a === null || b === null) return a === b;
@@ -273,7 +297,8 @@ function sameMask(a: Uint8Array | null, b: Uint8Array | null): boolean {
  * GH-3187: the ONE place that decides whether a map draws humps, for the renderer's own surface (what a mark stands on) and
  * for the terrain build alike. `cliffs` is `TerrainTones.cliffs`: only a map that cuts its cliffs into blocks (`land.cliffs`)
  * has them, so every other map is untouched. `elevation` is the grid the terrain builds on, crown lift included (a rib never
- * stands beside a crown: every neighbour of a crown is open ground). Null for no hump.
+ * stands beside a crown: every neighbour of a crown is open ground). `stands` is `TerrainTones.levelRockStands`
+ * (`standRock`). Null where the map has no hump and does not stand its rock.
  *
  * `summits` is the map's crown summits (`crownMask`) whether they are DRAWN or not: with the `crown` debug layer hidden a
  * summit is today's terraced pad, never a hump.
@@ -281,13 +306,16 @@ function sameMask(a: Uint8Array | null, b: Uint8Array | null): boolean {
  * Remembered against `elevation`: the same grid, decor and summits give back the SAME object, so a rebuild's levels are the
  * last build's by reference and a collapse still splices (`changedTerrainTiles`).
  */
-export function drawnRidges(cliffs: boolean, decor: Uint8Array | null, elevation: Uint8Array | null, summits: Uint8Array | null, width: number, height: number, bend?: RoundStrength): DrawnRidges | null {
+export function drawnRidges(cliffs: boolean, decor: Uint8Array | null, elevation: Uint8Array | null, summits: Uint8Array | null, width: number, height: number, bend?: RoundStrength, stands = false): DrawnRidges | null {
   if (!cliffs || decor === null || elevation === null) return null;
   const held = DRAWN_RIDGES.get(elevation);
-  if (held !== undefined && held.decor === decor && held.bend === bend && sameMask(held.summits, summits)) return held.drawn;
+  if (held !== undefined && held.decor === decor && held.bend === bend && held.stands === stands && sameMask(held.summits, summits)) return held.drawn;
   const found = ridgeHumps(summits, decor, elevation, width, height);
-  const drawn = found === null ? null : { humps: bend === undefined ? found.humps : { ...found.humps, bend }, levels: lowerHumps(elevation, found), count: found.count };
-  DRAWN_RIDGES.set(elevation, { decor, bend, summits: summits === null ? null : Uint8Array.from(summits), drawn });
+  const humps = found === null ? null : bend === undefined ? found.humps : { ...found.humps, bend };
+  const lowered = found === null ? elevation : lowerHumps(elevation, found);
+  // The ribs are found first, on the map's own levels: a band two tiles wide, raised, would read as a run of them.
+  const drawn = found === null && !stands ? null : { humps, levels: stands ? standRock(lowered, decor, summits, humps) : lowered, count: found?.count ?? 0 };
+  DRAWN_RIDGES.set(elevation, { decor, bend, stands, summits: summits === null ? null : Uint8Array.from(summits), drawn });
   return drawn;
 }
 
