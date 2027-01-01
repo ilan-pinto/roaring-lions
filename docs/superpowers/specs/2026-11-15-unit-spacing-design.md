@@ -507,9 +507,8 @@ What this does not close, each measured or constructed:
 - the starting layout's overflow;
 - the enemy and civilian spread;
 - production at a camp exit (as built, GH-3294: "Coming out" below);
-- unloading;
-- leaving a building;
-- surfacing at a vent;
+- unloading and leaving a building (as built, GH-3295: "Coming out" below);
+- surfacing at a vent (not yet: it makes a raid fight harder, a ruling of its own);
 - a `reinforce` trigger;
 - a wave.
 
@@ -534,6 +533,9 @@ men across a wall when a way round it fitted in the window), and takes
 a hull whose middle is off its centre as reaching its longer way both ways (both camps build facing the same way,
 which is not the twin's facing). Without `out`, which is what every start uses, the search is the one above, to
 the bit.
+
+GH-3295 uses the same call where a unit leaves something: behind a vehicle's ramp and out of a building's door.
+Vent surfacing, `reinforce` triggers, waves and the enemy and civilian spread are still to do.
 
 **With no candidate, the requested point is used: today's behaviour, never a refusal, never a throw** for a
 soft spawn.

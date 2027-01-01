@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { MissionRuntime, type MissionJson } from './mission';
 import { Sim, type UnitTypeJson } from './sim';
+import { AIR_LANDING } from './tuning';
 
 const SENSORS = { optics: 1, sight_tiles: 2, signature: 1 };
 const HULL = { hp: 400, armor: { front: 10, side: 10, rear: 10 } };
@@ -259,5 +260,165 @@ describe('a camp line sets its units down side by side (GH-3294)', () => {
       else if (w.sim.blockedVehicle[t] !== 0) onBoulder++;
     });
     expect(onBoulder).toBeGreaterThan(0);
+  });
+});
+
+// GH-3295: the same rule where a unit LEAVES something.
+describe('out of a carrier or a building, side by side (GH-3295)', () => {
+  const CARRIER: UnitTypeJson = { ...body('em_carrier', 'apc', 1.22, 0.69), hull: { ...HULL, transport_slots: 5 } };
+  const MEDIC: UnitTypeJson = { ...body('em_medic', 'infantry', 0.45, 0.45), hull: { ...HULL, transport_slots: 1 } };
+  SHAPE.em_carrier = [1.22, 0.69, 0];
+  const GUEST: UnitTypeJson = { ...body('em_guest', 'infantry', 0.45, 0.45), abilities: ['garrison'] };
+  SHAPE.em_guest = [0.45, 0.45, 0];
+  const make = (humanHeld: readonly [boolean, boolean] = [true, false]): { sim: Sim; squad: number; carrier: number } => {
+    const sim = new Sim({ seed: 9, width: 40, height: 40, capacity: 64, humanHeld });
+    return { sim, squad: sim.addUnitType(SQUAD), carrier: sim.addUnitType(CARRIER) };
+  };
+  const where = (sim: Sim, id: number): [number, number] => [sim.state.posX[id] / 65536, sim.state.posY[id] / 65536];
+  function loaded(w: ReturnType<typeof make>, x: number, y: number, facing: number, n = 5): { car: number; men: number[] } {
+    const car = w.sim.spawn(w.carrier, 0, ...P(x, y), facing);
+    const men = Array.from({ length: n }, () => w.sim.spawn(w.squad, 0, ...P(x, y), facing));
+    for (const m of men) expect(w.sim.embarkAtSpawn(car, m)).toBe(true);
+    return { car, men };
+  }
+
+  it.each([['east', EAST, -1, 0], ['south', SOUTH, 0, -1], ['west', WEST, 1, 0], ['north', NORTH, 0, 1]] as const)(
+    'a full carrier facing %s: five squads out in one tick, none inside another or the hull, the first behind its ramp', (_n, facing, bx, by) => {
+      const w = make();
+      const { car, men } = loaded(w, 20.5, 20.5, facing);
+      w.sim.queueCommand({ kind: 'unload', ids: [car] });
+      w.sim.tick();
+      expect(pairs(w.sim, [car, ...men])).toBe(0);
+      const [x, y] = where(w.sim, men[0]);
+      expect((x - 20.5) * bx + (y - 20.5) * by).toBeGreaterThanOrEqual(1); // at least a tile to the rear
+      for (const m of men) expect(Math.hypot(where(w.sim, m)[0] - 20.5, where(w.sim, m)[1] - 20.5)).toBeLessThan(4);
+      for (let t = 0; t < 40; t++) w.sim.tick();
+      expect(pairs(w.sim, [car, ...men])).toBe(0);
+    }
+  );
+
+  it('two full carriers nose to tail unload together: ten squads, none inside another', () => {
+    const w = make();
+    const a = loaded(w, 20.5, 20.5, EAST);
+    const b = loaded(w, 23.5, 20.5, EAST);
+    w.sim.queueCommand({ kind: 'unload', ids: [a.car, b.car] });
+    w.sim.tick();
+    expect(pairs(w.sim, [a.car, b.car, ...a.men, ...b.men])).toBe(0);
+  });
+
+  it('against a wall nobody comes out through it: every squad is on the hull\'s own side', () => {
+    const w = make();
+    for (let y = 0; y < 40; y++) w.sim.setBlocked(19, y, true); // a wall right behind the ramp
+    const { car, men } = loaded(w, 21.5, 20.5, EAST);
+    w.sim.queueCommand({ kind: 'unload', ids: [car] });
+    w.sim.tick();
+    for (const m of men) expect(where(w.sim, m)[0]).toBeGreaterThan(20);
+    expect(pairs(w.sim, [car, ...men])).toBe(0);
+  });
+
+  it('a short wall behind the ramp and a crowd all round: nobody is put behind the wall, though there is room there', () => {
+    const w = make();
+    for (let y = 18; y <= 22; y++) w.sim.setBlocked(18, y, true);
+    const { car, men } = loaded(w, 20.5, 20.5, EAST);
+    for (let k = 0; k < 3; k++) for (const y of [17.5, 18.5, 22.5, 23.5]) w.sim.spawn(w.squad, 0, ...P(19.5 + k, y), EAST);
+    w.sim.queueCommand({ kind: 'unload', ids: [car] });
+    w.sim.tick();
+    for (const m of men) {
+      const [x, y] = where(w.sim, m);
+      expect(x < 18 && y >= 18 && y < 23, `${x},${y}`).toBe(false);
+    }
+  });
+
+  it('a carrier that is destroyed sets its riders down side by side round the wreck', () => {
+    const w = make();
+    const { car, men } = loaded(w, 20.5, 20.5, EAST);
+    w.sim.debugKill(car);
+    w.sim.tick();
+    for (const m of men) expect(w.sim.state.alive[m]).toBe(1);
+    expect(pairs(w.sim, [car, ...men])).toBe(0);
+  });
+
+  it('with no clear spot in reach a rider is put where he always was, half a tile from the hull\'s centre', () => {
+    const w = make();
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) if (x < 20 || x > 21 || y !== 20) w.sim.setBlocked(x, y, true);
+    const { car, men } = loaded(w, 20.5, 20.2, EAST, 2);
+    w.sim.queueCommand({ kind: 'unload', ids: [car] });
+    w.sim.tick();
+    expect(men.map((m) => where(w.sim, m).map((v) => Math.round(v * 100) / 100))).toEqual([[21, 20.7], [21, 20.7]]);
+  });
+
+  it('a medic puts his casualty down at his feet, not a pace away', () => {
+    const w = make();
+    const medic = w.sim.spawn(w.sim.addUnitType(MEDIC), 0, ...P(20.5, 20.5), EAST);
+    const man = w.sim.spawn(w.squad, 0, ...P(20.5, 20.5), EAST);
+    expect(w.sim.embarkAtSpawn(medic, man)).toBe(true);
+    w.sim.queueCommand({ kind: 'unload', ids: [medic] });
+    w.sim.tick();
+    expect(where(w.sim, man)).toEqual([21, 21]);
+  });
+
+  /** Four squads flown to (20.5, 20.5) with a squad already standing there; `done` once it is down and they are still aboard. */
+  function landed(w: ReturnType<typeof make>, there0 = P(20.5, 20.5)): { car: number; men: number[]; there: number } {
+    const helo = w.sim.addUnitType({ id: 'em_helo', role: 'transport', hull: { ...HULL, transport_slots: 6 }, mobility: { speed_tiles_s: 4, domain: 'air' }, sensors: SENSORS });
+    const there = w.sim.spawn(w.squad, 0, ...there0, EAST);
+    const car = w.sim.spawn(helo, 0, ...P(12.5, 20.5), EAST);
+    const men = Array.from({ length: 4 }, () => w.sim.spawn(w.squad, 0, ...P(12.5, 20.5), EAST));
+    for (const m of men) expect(w.sim.embarkAtSpawn(car, m)).toBe(true);
+    w.sim.queueCommand({ kind: 'unload', ids: [car], x: fx.from(20.5), y: fx.from(20.5) });
+    return { car, men, there };
+  }
+  it('out of an aircraft: none inside another, nor inside the squad that stood on the landing zone', () => {
+    const w = make();
+    const { men, there } = landed(w);
+    for (let t = 0; t < 400 && w.sim.state.carriedBy[men[0]] >= 0; t++) w.sim.tick();
+    for (const m of men) expect(w.sim.state.carriedBy[m]).toBe(-1);
+    expect(pairs(w.sim, [there, ...men])).toBe(0);
+  });
+  it('out of an aircraft on an empty landing zone: the middles of its tiles, as before, and no two together', () => {
+    const w = make();
+    const { men } = landed(w, P(30.5, 30.5));
+    for (let t = 0; t < 400 && w.sim.state.carriedBy[men[0]] >= 0; t++) w.sim.tick();
+    expect(men.map((m) => where(w.sim, m))).toEqual([[20.5, 20.5], [20.5, 19.5], [19.5, 20.5], [21.5, 20.5]]);
+  });
+  it('an aircraft destroyed as it lands: those who get out are side by side', () => {
+    const w = make();
+    const { car, men, there } = landed(w);
+    for (let t = 0; t < 400 && w.sim.state.airState[car] !== AIR_LANDING; t++) w.sim.tick();
+    expect(w.sim.state.carriedBy[men[0]]).toBe(car);
+    w.sim.debugKill(car);
+    for (const m of men) expect([w.sim.state.alive[m], w.sim.state.carriedBy[m]]).toEqual([1, -1]);
+    expect(pairs(w.sim, [there, ...men])).toBe(0);
+  });
+
+  function house(w: ReturnType<typeof make>): { s: number; men: number[] } {
+    const type = w.sim.addStructureType({ id: 'house', hp_per_tile: 300, garrison_slots: 5, rubble_cover: 2 });
+    const s = w.sim.addStructure(type, [0, 1].flatMap((dy) => [0, 1].map((dx) => (20 + dy) * 40 + 20 + dx)));
+    w.sim.setStructureExit(s, 22, 22); // where a camp's BUILDS come out: a man inside leaves by `exitTile` all the same, heading out of that
+    const guest = w.sim.addUnitType(GUEST);
+    const men = Array.from({ length: 5 }, (_, k) => w.sim.spawn(guest, 0, ...P(18.5, 17.5 + k), EAST));
+    w.sim.queueCommand({ kind: 'garrison', ids: men, structure: s });
+    for (let t = 0; t < 400; t++) w.sim.tick();
+    for (const m of men) expect(w.sim.state.garrisonedIn[m]).toBe(s);
+    return { s, men };
+  }
+  it('five squads leaving a house: none inside another, the first on its door, none in a wall', () => {
+    const w = make();
+    const { men } = house(w);
+    w.sim.queueCommand({ kind: 'halt', ids: men });
+    w.sim.tick();
+    for (const m of men) expect(w.sim.state.garrisonedIn[m]).toBe(-1);
+    expect(where(w.sim, men[0])).toEqual([19.5, 19.5]); // `exitTile`: the first open tile of the ring, from the north-west
+    expect(where(w.sim, men[1])).toEqual([18.5, 18.5]); // straight on, away from the house's middle at (21, 21)
+    expect(pairs(w.sim, men)).toBe(0);
+    for (const m of men) expect(w.sim.blocked[(w.sim.state.posY[m] >> 16) * 40 + (w.sim.state.posX[m] >> 16)]).toBe(0);
+  });
+
+  it('a building shut in all round: he stays where he was, at its middle, as before', () => {
+    const w = make();
+    const { men } = house(w);
+    for (let y = 19; y < 23; y++) for (let x = 19; x < 23; x++) w.sim.setBlocked(x, y, true);
+    w.sim.queueCommand({ kind: 'halt', ids: [men[0]] });
+    w.sim.tick();
+    expect(where(w.sim, men[0])).toEqual([21, 21]);
   });
 });

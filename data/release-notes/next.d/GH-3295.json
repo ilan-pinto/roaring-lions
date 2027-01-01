@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Squads leaving a vehicle or a building now spread out beside it instead of standing on one spot."
+  ]
+}

@@ -2283,7 +2283,7 @@ that runs out (orders changed in mid-pass to the same way, or both held up for s
 from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
 would close all three and the valve's residue with them; it is not built.
 
-## Where a unit appears in play (GH-3294, GH-1360 slice S6, 31 Dec 2026)
+## Where a unit appears in play (GH-3294 and GH-3295, GH-1360 slice S6, 31 Dec 2026)
 
 One rule, `Sim.freeSpotNear(..., out)`: the place asked for if the unit's body is clear of everybody there, else the nearest
 that is, within `SOFT_FREE_SPOT_REACH` (6 tiles) and not across a wall (the walk there is at most a tile longer than the straight
@@ -2294,6 +2294,14 @@ place asked for comes back: never a refusal, never a throw. **A caller that must
 - **A camp** (`MissionRuntime.deploySpot`): from the exit, out of the door (`structureExitHeading`). A line with no camp does the
   same round `player_start`. An exit the unit cannot stand on is first moved as before (GH-3309), so a hull is never put in a
   pocket it cannot drive out of. An aircraft keeps the exit: its pad.
+- **Out of a carrier** (`disembark`): from the hull's own middle, away from its front, so the first man is behind the ramp. An
+  aircraft on the ground is no body, so its riders start from their old tiles (`unloadAir`) and move only if one is taken. A
+  medic on foot still puts his man down at his feet. A set-up's refusal is decided first, and as before.
+- **Out of a building** (`leaveStructure`): from the exit tile. The first man out of an empty doorway stands ON it, which is
+  what `tools/validate_devices.mjs` relies on when it refuses a device there. `tools/src/house_exits.test.ts` lets squads out of every shipped
+  building and counts the walk.
+- **Up a tunnel's vent: not yet.** Teams still come up on the one spot. Spread out they are no longer pinned together, so a raid
+  fights harder, and that is a ruling of its own.
 - A test that builds a unit where somebody already stands no longer gets the exit tile. Clear the ground first if the tile is
   the subject (`tools/src/deploy_blocked_ground.test.ts`).
 - Witnesses: `emergence.test.ts` (60 random worlds against their twins, among others) and `packages/app/src/net/camp-exits.test.ts`

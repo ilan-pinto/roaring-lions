@@ -548,8 +548,8 @@ const FOOT_ROLES = new Set(['infantry', 'at_team', 'artillery', 'engineer', 'sni
  */
 export const DOMAIN_FOOT = 0;
 export const DOMAIN_VEHICLE = 1;
-/** How far, in tiles, `Sim.freeSpotNear` looks for a unit that appears in play, built at a camp (GH-3294). The spec's soft reach; a
- *  start's is 12. */
+/** How far, in tiles, `Sim.freeSpotNear` looks for a unit that appears in play: built at a camp (GH-3294), or out of a carrier,
+ *  a building or a tunnel (GH-3295). The spec's soft reach; a start's is 12. */
 export const SOFT_FREE_SPOT_REACH = 6;
 /**
  * The domain an aircraft PATHS in (fix/air-pathing, lead ruling 21 Oct 2026):
@@ -14563,6 +14563,12 @@ export class Sim {
     return this.exitTile(s);
   }
 
+  /** GH-3295: where unit `id`, still inside something, stands when it comes out at (x, y) heading `out`: there, or the nearest
+   *  free place (`freeSpotNear`). (x, y) itself when nothing is clear in reach: never a refusal. */
+  private placeOut(id: number, x: Fx, y: Fx, out: Fx): [Fx, Fx] {
+    return this.freeSpotNear(x, y, this.typeIdx[id], this.side[id], SOFT_FREE_SPOT_REACH, this.facing[id], undefined, out);
+  }
+
   /** GH-3294: the heading out of structure `s` through its door (`structureExit`), away from its centre. */
   structureExitHeading(s: number): Fx {
     const [ex, ey] = this.structureExit(s);
@@ -14679,6 +14685,8 @@ export class Sim {
     if (this.woundLive) this.refreshSpeedMul(car);
   }
 
+  /** GH-3295: he comes out at the door, or, when somebody's body is in it, at the nearest free place fanning out from it
+   *  (`freeSpotNear`). The first man out of an empty doorway stands on `exitTile`, the tile a device at the door watches. */
   private leaveStructure(id: number): void {
     const s = this.garrisonedIn[id];
     if (s < 0) return;
@@ -14686,8 +14694,9 @@ export class Sim {
     if (this.stOccupants[s] > 0) this.stOccupants[s]--;
     if (this.stAlive[s] === 1) {
       const [ex, ey] = this.exitTile(s);
-      this.posX[id] = ex;
-      this.posY[id] = ey;
+      const spot = this.placeOut(id, ex, ey, fx.atan2(fx.sub(ey, this.stCy[s]), fx.sub(ex, this.stCx[s])));
+      this.posX[id] = spot[0];
+      this.posY[id] = spot[1];
     }
     this.pendingEvents.push({
       kind: 'garrison',
@@ -14702,6 +14711,10 @@ export class Sim {
    * Put a passenger down beside its vehicle. True when it came out. In a set-up (GH-976, R0.4) a rider of side 0 or 1
    * is put down only on a tile of its own region: the `+HALF` spot, else the hull's own spot, else the unload is
    * REFUSED (false, the rider stays aboard). A dead carrier never refuses: the rider is put at the wreck.
+   *
+   * GH-3295: out of a vehicle he then takes the nearest place clear of the hull and of everybody else, fanning out from its
+   * rear, where the ramp is (`freeSpotNear`); with none in reach the spot above stands. A medic on foot puts his man down where
+   * he always did. An aircraft is not a body on the ground, so its rider starts from the spot above and not from its middle.
    */
   private disembark(id: number, shaken: boolean): boolean {
     const car = this.carriedBy[id];
@@ -14729,6 +14742,12 @@ export class Sim {
       } else {
         return false;
       }
+    }
+    if (this.domainOf(car) === DOMAIN_VEHICLE && this.alive[car] === 1) {
+      const spot = this.placeOut(id, this.posX[car], this.posY[car], (this.facing[car] + 0x8000) & 0xffff);
+      if (spot[0] !== this.posX[car] || spot[1] !== this.posY[car]) [px, py] = spot;
+    } else if (this.domainOf(car) === DOMAIN_VEHICLE || this.unitTypes[this.typeIdx[car]].isAir) {
+      [px, py] = this.placeOut(id, px, py, (this.facing[car] + 0x8000) & 0xffff);
     }
     this.carriedBy[id] = -1;
     if (this.passengers[car] > 0) this.passengers[car]--;
@@ -15769,12 +15788,17 @@ export class Sim {
           this.spreadTiles[n++] = t;
         }
       }
-      if (!this.disembark(i, false)) continue; // GH-976: refused at the line, the rider stays aboard
+      // GH-3295: his tile, unless it is taken; asked while he is still aboard, or his own body would be in the way.
+      let spot: [Fx, Fx] | null = null;
       if (n > 0) {
         const t = this.spreadTiles[k % n];
         const tx = t % w;
-        this.posX[i] = fx.add(fx.fromInt(tx), HALF);
-        this.posY[i] = fx.add(fx.fromInt((t - tx) / w), HALF);
+        spot = this.placeOut(i, fx.add(fx.fromInt(tx), HALF), fx.add(fx.fromInt((t - tx) / w), HALF), (this.facing[car] + 0x8000) & 0xffff);
+      }
+      if (!this.disembark(i, false)) continue; // GH-976: refused at the line, the rider stays aboard
+      if (spot !== null) {
+        this.posX[i] = spot[0];
+        this.posY[i] = spot[1];
       }
       k++;
     }
