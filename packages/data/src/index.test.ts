@@ -76,8 +76,8 @@ describe('variantAwareResolver', () => {
     const resolve = variantAwareResolver('deuteranopia');
     expect(resolve('team.kedem')).toBe('#0072B2');
     expect(resolve('team.hostile')).toBe('#D55E00');
-    expect(resolve('team.neutral')).toBe('#F0E442');
-    expect(resolve('team.hostile_text')).toBe('#F2A15C');
+    expect(resolve('team.neutral')).toBe('#F5EB6E');
+    expect(resolve('team.hostile_text')).toBe('#E57A2C');
   });
 
   it('leaves every non-team key on the plain palette, unaffected by the variant', () => {

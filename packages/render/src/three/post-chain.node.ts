@@ -30,6 +30,9 @@ import type { PostChainLike, PostQuality, PostStageName } from './post-chain-sha
 import { NodeOutputGrade, type GradeMaths } from './output-grade.node';
 import { NodeOutputVignette, type VignetteMaths } from './vignette-pass.node';
 import type { AO_RADIUS_TILES, AO_RESOLUTION_SCALE, AO_SCALE, isAoOccluder, seededAoNoiseTexture } from './ao-occluder';
+import type { aoDepthPerUv, aoDepthTolerance, aoTapWeightOps, aoUpsampleOps, AoTaps } from './ao-upsample';
+import type { Ops } from './fog-ops';
+import { tslOps, type Tsl as FogTsl } from './fog-pass.node';
 
 /**
  * `ao-occluder.ts`'s constants and helpers, INJECTED rather than imported: legacy `post-chain.ts` imports the same module, so the bundler
@@ -42,6 +45,13 @@ export interface AoMaths {
   readonly scale: typeof AO_SCALE;
   readonly isOccluder: typeof isAoOccluder;
   readonly seededNoiseTexture: typeof seededAoNoiseTexture;
+  /** GH-3437: the depth-aware upsample's numbers and maths (`ao-upsample.ts`), the legacy composite's. */
+  readonly upsample: {
+    readonly tolerance: typeof aoDepthTolerance;
+    readonly depthPerUv: typeof aoDepthPerUv;
+    readonly tapWeight: typeof aoTapWeightOps;
+    readonly blend: typeof aoUpsampleOps;
+  };
 }
 
 /** A string only this module carries: the bundle census looks for it, so it can prove no `.node.ts` reached the shared or legacy chunk. */
@@ -245,12 +255,16 @@ export const NODE_AO_CUT_MATERIAL_NAME = 'rl-node-ao-normal-cut';
  * through `cutAoFor(mesh)`, its TSL twin's AO mask material (`createNodeAoStage`), put back in `finally` like the hidden set. A
  * mesh carrying the legacy mask with no node mask yet (its twin is adopted on the next frame) is left out of the G-buffer rather
  * than drawn whole over the units inside, as before. Off the cut path no mesh carries `rlCutAo`: unchanged.
+ *
+ * GH-3437, the legacy pass's two-sided swap: a mesh with a two-sided material draws through `twoSidedFor(mesh)`, because the
+ * override material keeps its own front side (three 0.186.1 copies the source's side for shadow materials only).
  */
 export function withAoOccludersOnly<T>(
   scene: THREE.Scene,
   isOccluder: AoMaths['isOccluder'],
   draw: () => T,
-  cutAoFor?: (mesh: THREE.Mesh) => THREE.Material | undefined
+  cutAoFor?: (mesh: THREE.Mesh) => THREE.Material | undefined,
+  twoSidedFor?: (mesh: THREE.Mesh) => THREE.Material | undefined
 ): T {
   const hidden: THREE.Object3D[] = [];
   const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
@@ -266,6 +280,12 @@ export function withAoOccludersOnly<T>(
       } else if (cutAo || !isOccluder(object)) {
         object.visible = false;
         hidden.push(object);
+      } else if (mesh.isMesh && twoSidedFor !== undefined) {
+        const stand = twoSidedFor(mesh);
+        if (stand !== undefined) {
+          swapped.push([mesh, mesh.material]);
+          mesh.material = stand;
+        }
       }
     }
     const shadow = (object as { shadow?: THREE.LightShadow }).shadow;
@@ -321,6 +341,67 @@ interface Swizzled extends TslNode {
   readonly rgb: TslNode & { mul(factor: TslNode): TslNode };
 }
 
+/** A texture node as the upsample reads it. */
+interface Samplable {
+  sample(uv: TslNode): Swizzled & { readonly x: TslNode; readonly y: TslNode; readonly z: TslNode };
+}
+
+/**
+ * GH-3437: the legacy composite's upsample (`AO_COMPOSITE_FRAGMENT`) as a graph, over `ao-upsample.ts`'s own maths. `plain` is the
+ * full-size denoise; it is returned as it is wherever all four low taps are at the pixel's depth. Two differences from the legacy
+ * text: the node G-buffer holds the view normal raw, and the screen's `uv.y` runs DOWN here, against the view's y.
+ */
+function upsampled(
+  ctx: Parameters<PostStageFactory>[0],
+  maths: AoMaths['upsample'],
+  prePass: PassNode,
+  plain: TslNode,
+  low: Samplable
+): TslNode {
+  const TSL = ctx.TSL as NodeAoDeps['TSL'];
+  const o = tslOps(TSL as unknown as FogTsl) as unknown as Ops<TslNode>;
+  const camera = ctx.camera;
+  const size = TSL.uniform(new THREE.Vector2(1, 1)).onRenderUpdate((_frame: unknown, self: { value: THREE.Vector2 }) => {
+    self.value.set(prePass.renderTarget.width, prePass.renderTarget.height);
+  });
+  const tolerance = TSL.uniform(0).onRenderUpdate(() => maths.tolerance(camera, prePass.renderTarget.height));
+  const perUv = TSL.uniform(new THREE.Vector2()).onRenderUpdate((_frame: unknown, self: { value: THREE.Vector2 }) => {
+    maths.depthPerUv(camera, self.value);
+  });
+
+  const uv = TSL.uv() as unknown as TslNode;
+  const two = (x: TslNode, y: TslNode): TslNode => TSL.vec2(x as never, y as never) as unknown as TslNode;
+  const at = o.sub(o.mul(uv, size as never), two(o.lit(0.5), o.lit(0.5)));
+  const base = o.floor(at);
+  const last = o.sub(size as never, two(o.lit(1), o.lit(1)));
+  const zero = two(o.lit(0), o.lit(0));
+  const clampTo = (v: TslNode): TslNode => o.min(o.max(v, zero), last);
+  const lo = clampTo(base);
+  const hi = clampTo(o.add(base, two(o.lit(1), o.lit(1))));
+  const f = o.sub(at, base) as unknown as { x: TslNode; y: TslNode };
+
+  const depth = prePass.getTextureNode('depth') as unknown as Samplable;
+  const normal = prePass.getTextureNode('output') as unknown as Samplable;
+  const pixelDepth = (ctx.scenePass.getTextureNode('depth') as unknown as Samplable).sample(uv).r;
+  const xy = (v: TslNode): { x: TslNode; y: TslNode } => v as unknown as { x: TslNode; y: TslNode };
+  const taps = [
+    two(xy(lo).x, xy(lo).y),
+    two(xy(hi).x, xy(lo).y),
+    two(xy(lo).x, xy(hi).y),
+    two(xy(hi).x, xy(hi).y),
+  ].map((texel) => {
+    const tap = o.div(o.add(texel, two(o.lit(0.5), o.lit(0.5))), size as never);
+    const offset = xy(o.mul(o.sub(uv, tap), perUv as never));
+    const n = normal.sample(tap);
+    const weight = maths.tapWeight(o, pixelDepth, depth.sample(tap).r, tolerance as never, offset.x, o.sub(o.lit(0), offset.y), n.x, n.y, n.z);
+    return { weight, ao: low.sample(tap).r as TslNode };
+  });
+  const each = <K extends 'weight' | 'ao'>(key: K): AoTaps<TslNode> => [taps[0]![key], taps[1]![key], taps[2]![key], taps[3]![key]];
+  const blended = maths.blend(o, plain, f.x, f.y, each('ao'), each('weight'));
+  // Tolerance 0 is a camera whose depth is not linear: the plain read.
+  return o.selectLt(o.lit(0), tolerance as never, blended, plain);
+}
+
 export interface NodeAoStage {
   readonly factory: PostStageFactory;
   readonly control: AoControl;
@@ -333,19 +414,35 @@ export interface NodeAoStage {
    * uniforms are the legacy records, by reference). Double-sided, no blending and `allowOverride` false, as the legacy mask.
    */
   readonly cutAoFor: (mesh: THREE.Mesh) => THREE.Material | undefined;
+  /**
+   * GH-3437: the material a two-sided mesh draws the pre-pass through, or undefined for a one-sided one. One per source material,
+   * because `allowOverride` false also skips the override's copy of the source's `positionNode`: it is carried here.
+   */
+  readonly twoSidedFor: (mesh: THREE.Mesh) => THREE.Material | undefined;
   /** The pieces of the LAST chain the factory built (null before any), for the tests that pin their settings. */
-  parts(): { readonly prePass: PassNode; readonly gtao: GtaoNodeLike; readonly denoise: DenoiseNodeLike } | null;
+  parts(): {
+    readonly prePass: PassNode;
+    readonly gtao: GtaoNodeLike;
+    readonly denoise: DenoiseNodeLike;
+    /** GH-3437: the denoise once more, drawn at the AO's own size: what the upsample taps. */
+    readonly low: TslNode;
+  } | null;
 }
 
 /** The PassNode subclass: skips its scene render while the gate says the AO contributes nothing, and draws only the occluders. */
-function aoPrePassClass(W: NodeAoDeps['W'], isOccluder: AoMaths['isOccluder'], cutAoFor: NodeAoStage['cutAoFor']) {
+function aoPrePassClass(
+  W: NodeAoDeps['W'],
+  isOccluder: AoMaths['isOccluder'],
+  cutAoFor: NodeAoStage['cutAoFor'],
+  twoSidedFor: NodeAoStage['twoSidedFor']
+) {
   return class AoPrePass extends W.PassNode {
     /** True while the AO is in the picture (blend above 0 and the layer on). */
     gate: () => boolean = () => true;
 
     override updateBefore(frame: Parameters<PassNode['updateBefore']>[0]): boolean | undefined {
       if (!this.gate()) return undefined;
-      return withAoOccludersOnly(this.scene as THREE.Scene, isOccluder, () => super.updateBefore(frame), cutAoFor);
+      return withAoOccludersOnly(this.scene as THREE.Scene, isOccluder, () => super.updateBefore(frame), cutAoFor, twoSidedFor);
     }
   };
 }
@@ -420,7 +517,36 @@ export function createNodeAoStage(deps: NodeAoDeps): NodeAoStage {
     }
     return mask;
   };
-  const AoPrePass = aoPrePassClass(W, deps.maths.isOccluder, cutAoFor);
+  // GH-3437: see `NodeAoStage.twoSidedFor`.
+  const stands = new WeakMap<THREE.Material, InstanceType<typeof W.NodeMaterial>>();
+  const twoSidedFor = (mesh: THREE.Mesh): THREE.Material | undefined => {
+    const own = mesh.material;
+    // The ground twin is left to the override though the frame draws it two-sided (`rlAoOneSided`, `terrain/mesh.ts`).
+    const bothSides = (m: THREE.Material): boolean => m.side === THREE.DoubleSide && (m as { rlAoOneSided?: boolean }).rlAoOneSided !== true;
+    const source = Array.isArray(own) ? own.find(bothSides) : bothSides(own) ? own : undefined;
+    if (source === undefined) return undefined;
+    const moved = (source as { positionNode?: TslNode | null }).positionNode ?? null;
+    let stand = stands.get(source);
+    if (stand === undefined) {
+      const m = new W.NodeMaterial();
+      m.name = 'rl-node-ao-normal-two-sided';
+      m.fragmentNode = normalOut;
+      m.fog = false;
+      m.toneMapped = false;
+      m.side = THREE.DoubleSide;
+      m.blending = THREE.NoBlending;
+      m.allowOverride = false;
+      source.addEventListener('dispose', () => m.dispose());
+      stands.set(source, m);
+      stand = m;
+    }
+    if (stand.positionNode !== moved) {
+      stand.positionNode = moved as never;
+      stand.needsUpdate = true;
+    }
+    return stand;
+  };
+  const AoPrePass = aoPrePassClass(W, deps.maths.isOccluder, cutAoFor, twoSidedFor);
 
   let last: ReturnType<NodeAoStage['parts']> = null;
   const factory: PostStageFactory = (ctx) => {
@@ -460,11 +586,15 @@ export function createNodeAoStage(deps: NodeAoDeps): NodeAoStage {
     den._noiseTexture = seeded;
     den.noiseNode.value = seeded;
 
-    last = { prePass, gtao, denoise: den };
+    // GH-3437: the depth-aware upsample. `den` above is evaluated at the frame's own size, over a low depth it reads by screen
+    // position alone, so a thin edge took the shade of the ground under it. The same denoise drawn once more at the AO's size gives
+    // the composite four taps to weigh, as the legacy composite has.
+    const low = TSL.rtt(den as never, null, null, { type: THREE.HalfFloatType, depthBuffer: false, resolutionScale: scale } as never);
+    last = { prePass, gtao, denoise: den, low: low as never };
 
     // The multiply, as the legacy composite (`AO_COMPOSITE_FRAGMENT`): colour * mix(1, ao, intensity * alpha), alpha 1. The alpha
     // is the FX transmittance (GH-1705 A1, `fx-transmittance.ts`). The AO is a float in the red channel.
-    const aoTerm = (den as unknown as Swizzled).r;
+    const aoTerm = upsampled(ctx, deps.maths.upsample, prePass, (den as unknown as Swizzled).r, low as unknown as Samplable);
     const input = ctx.input as unknown as Swizzled;
     const aoWeight = TSL.mul(blendUniform as never, input.a as never);
     const factor = TSL.mix(TSL.float(1), aoTerm as never, aoWeight as never);
@@ -472,11 +602,12 @@ export function createNodeAoStage(deps: NodeAoDeps): NodeAoStage {
     return {
       node,
       dispose() {
+        (low as unknown as { dispose(): void }).dispose();
         den.dispose();
         gtao.dispose();
         prePass.dispose();
       },
     };
   };
-  return { factory, control, blendUniform, cutAoFor, parts: () => last };
+  return { factory, control, blendUniform, cutAoFor, twoSidedFor, parts: () => last };
 }

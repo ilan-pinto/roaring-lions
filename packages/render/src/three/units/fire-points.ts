@@ -22,9 +22,21 @@ export interface FirePoints {
   readonly backblast?: FirePoint;
   /** A mortar's baseplate: the ground it slams on the shot. */
   readonly base?: FirePoint;
+  /** The tube's two ends with the crew on its feet (its `idle`): a team in a building never kneels to fire, so the points above, measured
+   *  with the crew down, are not where its tube is drawn at the shot (GH-3097). */
+  readonly standing?: { readonly muzzle: FirePoint; readonly backblast: FirePoint };
 }
 
 const KEYS = ['muzzle', 'backblast', 'base'] as const;
+
+function isPoint(v: unknown): v is FirePoint {
+  return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+}
+
+/** The points a missile launched now leaves from. */
+export function launchPoints(points: FirePoints | undefined, inBuilding: boolean): FirePoints | undefined {
+  return inBuilding && points?.standing ? { ...points, ...points.standing } : points;
+}
 
 /** `rl_fire`, validated: a malformed entry is dropped with the file named. */
 export function parseFireExtras(raw: unknown, label: string): FirePoints | undefined {
@@ -33,17 +45,23 @@ export function parseFireExtras(raw: unknown, label: string): FirePoints | undef
     console.warn(`mesh-unit: ${label} declares rl_fire as ${typeof raw}, not an object -- ignored`);
     return undefined;
   }
-  const out: { -readonly [K in (typeof KEYS)[number]]?: FirePoint } = {};
+  const out: { -readonly [K in keyof FirePoints]?: FirePoints[K] } = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!(KEYS as readonly string[]).includes(k)) {
-      console.warn(`mesh-unit: ${label} declares rl_fire."${k}", not one of ${KEYS.join('/')} -- ignored`);
+    if (k === 'standing') {
+      const s = v as { muzzle?: unknown; backblast?: unknown } | null;
+      if (s && isPoint(s.muzzle) && isPoint(s.backblast)) out.standing = { muzzle: s.muzzle, backblast: s.backblast };
+      else console.warn(`mesh-unit: ${label} declares rl_fire."standing" without a muzzle and a backblast -- ignored`);
       continue;
     }
-    if (!Array.isArray(v) || v.length !== 3 || !v.every((x) => typeof x === 'number' && Number.isFinite(x))) {
+    if (!(KEYS as readonly string[]).includes(k)) {
+      console.warn(`mesh-unit: ${label} declares rl_fire."${k}", not one of ${KEYS.join('/')}/standing -- ignored`);
+      continue;
+    }
+    if (!isPoint(v)) {
       console.warn(`mesh-unit: ${label} declares a malformed rl_fire."${k}" -- ignored`);
       continue;
     }
-    out[k as (typeof KEYS)[number]] = [v[0], v[1], v[2]];
+    out[k as (typeof KEYS)[number]] = v;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -63,4 +81,13 @@ export function firePointOnMap(p: FirePoint, x: number, y: number, bearingRad: n
     y: y + (p[0] * s + p[2] * c) / MESH_UNITS_PER_TILE,
     up: p[1] / MESH_UNITS_PER_TILE,
   };
+}
+
+/** How much of the line from a tube's rear to its mouth lies along the ground: 1 for a level tube, 0 for an upright one. */
+export function levelShare(rear: FirePoint, mouth: FirePoint): number {
+  const ahead = mouth[0] - rear[0];
+  const up = mouth[1] - rear[1];
+  const right = mouth[2] - rear[2];
+  const length = Math.hypot(ahead, up, right);
+  return length > 0 ? Math.hypot(ahead, right) / length : 1;
 }

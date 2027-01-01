@@ -31,6 +31,8 @@ import { rideAlong } from './seam-scraps';
 import { setDown, type SetDown } from './set-down';
 import { frontBones, inwards, pressed, pressFor, type Front } from './worn-front';
 import { settle } from './settle';
+import { goLater } from './goes-later';
+import { bootDown, legsOf, type Leg } from './boots-down';
 
 export { settle };
 
@@ -64,6 +66,10 @@ export interface RestTeam {
    *  Team's arm swings the carbine at 6 to 9 m/s through all of that, and a hand that opened there threw it. Nothing of him is laid flat
    *  before it either: the carbine hangs on his chest, and went into the ground with it. */
   readonly letsGoS?: Readonly<Record<string, readonly [from: number, to: number]>>;
+  /** By `<fall>/<man>`, how much later than the clip has him he goes down (s, `goes-later.ts`). Every other time in this table is the clip's own, after that. */
+  readonly later?: Readonly<Record<string, number>>;
+  /** By `<fall>/<man>`: his boots stay on the ground, and lie where they come to rest from this moment on (s into the fall, `boots-down.ts`). */
+  readonly bootsDownS?: Readonly<Record<string, number>>;
   /** What he wears in front has bones of its own and gives way under him (`worn-front.ts`). */
   readonly fronts?: readonly Front[];
   /** What one of them carries on his back has a bone of its own and settles onto him (`worn-back.ts`). */
@@ -244,6 +250,10 @@ export function restDeaths(doc: Document, team: RestTeam): RestedFigure[] {
   const men = team.figures.map((f) => f.prefix);
   const out: RestedFigure[] = [];
   for (const [fall, corpse] of team.clips) {
+    for (const { prefix } of team.figures) {
+      const by = team.later?.[`${fall}/${prefix}`];
+      if (by) goLater(doc, doc.getRoot().listAnimations().find((a) => a.getName() === fall)!, prefix, by, KEEP_S, FPS);
+    }
     const rig = new Rig(doc);
     const mesh = new PosedMesh(rig, men);
     const anims = doc.getRoot().listAnimations();
@@ -267,7 +277,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   // Every key and every midpoint, the instants the gates read: index 2i is key i.
   const fine = Array.from({ length: 2 * n - 1 }, (_, i) => (i % 2 === 0 ? times[i / 2] : (times[(i - 1) / 2] + times[(i + 1) / 2]) / 2));
   const poses = fine.map((t) => rig.sample(tracks, t));
-  const turned: { node: Node; from: number }[] = [];
+  const turned: { node: Node; from: number; liesAsItLay?: boolean }[] = [];
   const limbDegs = new Map<string, string>();
   // 0. A man who ends face down: every part of him to the ground, before it is asked how high he must be.
   const prone = team.prone?.[clip];
@@ -300,6 +310,12 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     });
   }
   const posed = poses.map((p) => mesh.positions(p));
+  // 0b. Whose boots stay on the ground, and from when: from there on his legs follow his hips, and do not hold him up.
+  const legs = new Map<string, Leg[]>();
+  for (const { prefix } of team.figures) {
+    const restS = team.bootsDownS?.[`${clip}/${prefix}`];
+    if (restS !== undefined) legs.set(prefix, legsOf(rig, mesh, prefix, fine, poses, restS));
+  }
 
   // 1. The man.
   // What is shrunk to nothing the whole way down (the charge an engineer sets only in `work`) is a point in the air, and holds nobody up.
@@ -312,11 +328,16 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     const gives = new Set(team.fronts ? frontBones(prefix, team.fronts).map((b) => rig.node(b)) : []);
     // Nor does what he has let slip from his back.
     if (team.setDown?.prefix === prefix) gives.add(rig.node(`${prefix}_${team.setDown.bone}`));
-    const verts = merged(mesh.pieces.filter((p) => p.man === prefix && !p.weapon), 'verts').filter((v) => !gives.has(mesh.dominant[v]) && !hidden.has(mesh.dominant[v]));
+    const all = merged(mesh.pieces.filter((p) => p.man === prefix && !p.weapon), 'verts').filter((v) => !gives.has(mesh.dominant[v]) && !hidden.has(mesh.dominant[v]));
     // Until his hand opens the rifle in it is a part of him, and it too stops at the ground.
     const holdsTo = team.letsGoS?.[`${clip}/${prefix}`]?.[1] ?? -1;
     const held = merged(mesh.pieces.filter((p) => p.man === prefix && p.weapon), 'verts');
-    const low = posed.map((pos, i) => (fine[i] > holdsTo || i < 2 * keep ? lowest(pos, verts) : Math.min(lowest(pos, verts), lowest(pos, held))));
+    const follows = (legs.get(prefix) ?? []).map((leg) => ({ leg, bones: new Set(['thigh', 'shin', 'foot'].map((b) => rig.node(`${prefix}_${b}_${leg.side}`))) }));
+    const low = posed.map((pos, i) => {
+      const off = follows.filter(({ leg }) => i > leg.from && i < fine.length - 2);
+      const verts = off.length > 0 ? all.filter((v) => !off.some(({ bones }) => bones.has(mesh.dominant[v]))) : all;
+      return fine[i] > holdsTo || i < 2 * keep ? lowest(pos, verts) : Math.min(lowest(pos, verts), lowest(pos, held));
+    });
     const head = rig.node(`${prefix}_head`);
     release.set(prefix, releaseIndex(times.map((_, i) => rig.worldOf(head, poses[2 * i]).t[1]), RELEASE_WINDOW[0]));
     // A midpoint's need falls on both its keys, so the line between them clears it.
@@ -342,6 +363,21 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       for (const p of mesh.pieces) if (p.man === prefix) for (const v of p.verts) posed[i][v * 3 + 1] += d;
     }
   }
+
+  // 1'. And his legs under him, each boot along the ground to where it lies.
+  for (const [prefix, both] of legs) {
+    for (const leg of both) {
+      const { fastestMs, pulledM, lowestM, slackDeg } = bootDown(rig, mesh, prefix, leg, fine, poses, TOUCH_M, (need) => solveLift(need, 1, need.map(() => 1)));
+      for (const b of ['thigh', 'shin', 'foot']) {
+        const node = rig.node(`${prefix}_${b}_${leg.side}`);
+        const known = turned.find((x) => x.node === node);
+        if (known) known.from = Math.min(known.from, leg.from);
+        else turned.push({ node, from: leg.from, liesAsItLay: true });
+      }
+      limbDegs.set(prefix, `${limbDegs.get(prefix) ?? ''}; ${leg.side} boot slides from ${fine[leg.from].toFixed(2)} to ${fine[leg.to].toFixed(2)} s, ${fastestMs.toFixed(1)} m/s at most, dragged ${(pulledM * 100).toFixed(0)} cm, his leg ${(lowestM * 1000).toFixed(0)} mm at the lowest, then ${slackDeg.toFixed(0)} deg to go`);
+    }
+  }
+  if (legs.size > 0) for (let i = 0; i < fine.length; i++) posed[i] = mesh.positions(poses[i]);
 
   // 1a. What he wears in front: pressed in as far as the ground asks at each instant, along the smoothest curve that does it.
   const presses = new Map<Node, number[]>();
@@ -605,13 +641,13 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     if (rig.has(`${prefix}_shreds`)) for (const anim of [fallAnim, corpseAnim]) rideAlong(doc, anim, rig.node(`${prefix}_shreds`), bone, ['translation', 'rotation']);
   }
   const [c0, c1] = clipRange(tracksOf(corpseAnim));
-  for (const { node, from } of turned) {
+  for (const { node, from, liesAsItLay } of turned) {
     const track = tracks.get(`${node.getName()}.rotation`);
     if (!track) throw new Error(`death rest: ${clip} has no ${node.getName()}.rotation track`);
     const rows = fine.slice(from).map((_, k) => poses[from + k].get(node)!.r);
     keyed(doc, fallAnim, track, fine, from, rows);
     const end = rows[rows.length - 1];
-    writeTrack(doc, corpseAnim, node, 'rotation', [c0, c1], [...end, ...end]);
+    if (!liesAsItLay) writeTrack(doc, corpseAnim, node, 'rotation', [c0, c1], [...end, ...end]);
   }
 
   for (const bone of presses.keys()) {

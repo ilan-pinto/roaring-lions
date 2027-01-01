@@ -12,7 +12,8 @@ import { concealFigures } from '../units/squad-rig';
 import { applyMeshClip } from '../units/mesh-clip';
 import { liveFigureRoots } from '../units/mesh-death';
 import { loadRapier, type Rapier } from './rapier';
-import { buildFigures, figureLinks, groundPatch, sampleClipPose, writePose, HANDOFF_MS } from './ragdoll-rig';
+import { RagdollSystem } from './ragdoll-system';
+import { buildFigures, figureLinks, groundPatch, holdStanding, sampleClipPose, writePose, HANDOFF_MS } from './ragdoll-rig';
 import { PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, poseDigest, type RagdollFigureSpec } from './ragdoll-world';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -387,5 +388,200 @@ describe('a whole incident (design section 4)', () => {
     expect(p.x).toBeCloseTo(pose[0], 4);
     expect(p.y).toBeCloseTo(pose[1], 4);
     expect(p.z).toBeCloseTo(pose[2], 4);
+  });
+});
+
+describe('a launcher that stays standing while its gunner falls (GH-3095)', () => {
+  /** The Rifle Squad with a launcher bone on f1's spine that carries a bone of its own, as the Spike team's file will have. */
+  async function withLauncher(says: boolean, on = 'f1_spine'): Promise<MeshUnitTemplate> {
+    const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/inf_squad.glb`));
+    const post = new THREE.Bone();
+    post.name = 'post';
+    post.position.set(0.5, 0.2, 0.1);
+    const tube = new THREE.Bone();
+    tube.name = 'tube';
+    post.add(tube);
+    gltf.scene.getObjectByName(on)!.add(post);
+    // A second death that starts from the walk, so the two are told apart by their first pose.
+    const alt = gltf.animations.find((c) => c.name === 'move')!.clone();
+    alt.name = 'fallAlt';
+    gltf.animations.push(alt);
+    if (says) gltf.scene.userData = { ...gltf.scene.userData, rl_death_by_posture: { standing: ['post'] } };
+    return buildMeshUnitTemplate(gltf, 'kdf', 'launcher.glb');
+  }
+  const placed = (root: THREE.Object3D, name: string): { p: THREE.Vector3; q: THREE.Quaternion } => {
+    root.updateMatrixWorld(true);
+    const b = root.getObjectByName(name)!;
+    return { p: b.getWorldPosition(new THREE.Vector3()), q: b.getWorldQuaternion(new THREE.Quaternion()) };
+  };
+  function fallen(t: MeshUnitTemplate) {
+    const e = instantiateMeshUnit(t, 'inf_squad');
+    const { figures, driver } = buildFigures(e, t, AT, SEED);
+    const at0 = { post: placed(e.root, 'post'), tube: placed(e.root, 'tube'), spine: placed(e.root, 'f1_spine') };
+    const t0 = SEED.deathTick * 50 + HANDOFF_MS;
+    const inc = new RagdollIncident(R, { t0Ms: t0, figures, ground: groundPatch(AT.x, AT.z, () => 0), boxes: [] });
+    inc.advanceTo(t0 + 5_000);
+    writePose(driver, inc.poseAt(t0 + 5_000, new Float64Array(inc.bodyCount * POSE_STRIDE)));
+    holdStanding(driver, e.root, 1);
+    return { e, figures, driver, at0 };
+  }
+
+  it('is no part of the man: he keeps his 12 bodies (his rifle is one), each shaped as without it, and it takes him no push', async () => {
+    const { figures, driver } = fallen(await withLauncher(true));
+    expect(figures.map((f) => f.bodies.length)).toEqual([12, 12, 12]);
+    expect(driver.bones.map((b) => b.name)).not.toContain('post');
+    const plain = instantiateMeshUnit(squad, 'inf_squad');
+    expect(figures).toEqual(buildFigures(plain, squad, AT, SEED).figures);
+    // The same rig that does not say so: the launcher is one more body.
+    expect(fallen(await withLauncher(false)).figures.map((f) => f.bodies.length)).toEqual([12, 13, 12]);
+  });
+
+  it('held in a hand, it does not make that hand a body of its own', async () => {
+    const e = instantiateMeshUnit(await withLauncher(true, 'f1_hand_L'), 'inf_squad');
+    const f1 = liveFigureRoots(e.root)[1];
+    expect(figureLinks(f1, new Set(['post']))).toHaveLength(11);
+    // Without the word: the hand and the launcher, two more.
+    expect(figureLinks(f1)).toHaveLength(13);
+  });
+
+  it('hung from a rifle, it does not cost the rifle its own body', async () => {
+    const { figures } = fallen(await withLauncher(true, 'f1_weapon'));
+    expect(figures.map((f) => f.bodies.length)).toEqual([12, 12, 12]);
+  });
+
+  it('a team killed while turning: the launcher starts from where it was drawn, not from the sim\'s bearing', async () => {
+    const t = await withLauncher(true);
+    const e = instantiateMeshUnit(t, 'inf_squad');
+    e.root.position.set(AT.x + 0.1, AT.y, AT.z);
+    e.root.rotation.y = AT.yaw + 0.8;
+    const screen = placed(e.root, 'post');
+    const { driver } = buildFigures(e, t, AT, SEED);
+    expect(e.root.rotation.y).toBe(AT.yaw);
+    e.root.position.set(AT.x + 0.1, AT.y, AT.z); // `blendFromScreen` at weight 0
+    holdStanding(driver, e.root, 0);
+    const now = placed(e.root, 'post');
+    expect(now.p.distanceTo(screen.p) * 3).toBeLessThan(1e-4);
+    expect(now.q.angleTo(screen.q)).toBeLessThan(1e-3);
+  });
+
+  it('the whole ragdoll starts from the death picked at the kill, and the launcher never moves while it runs', async () => {
+    const t = await withLauncher(true);
+    const run = async (pick?: { fall: 'fall' | 'fallAlt'; wreck: 'wreck' }) => {
+      const sys = new RagdollSystem<number>(16, { groundAt: () => 0, boxesNear: () => [] }, () => Promise.resolve(R));
+      await Promise.resolve();
+      await Promise.resolve();
+      const entity = instantiateMeshUnit(t, 'inf_squad');
+      entity.root.position.set(AT.x, AT.y, AT.z);
+      entity.root.rotation.y = AT.yaw;
+      expect(sys.claim({ entityId: 7, deathTick: 40, entity, template: t, at: AT, away: SEED.away, handle: 1, ...(pick && { pick }) })).toBe(true);
+      const from = placed(entity.root, 'post');
+      const t0 = 40 * 50 + HANDOFF_MS;
+      sys.update(t0);
+      expect(placed(entity.root, 'post').p.distanceTo(from.p) * 3).toBeLessThan(1e-4);
+      sys.update(t0 + 100);
+      const spine = placed(entity.root, 'f1_spine');
+      const home = placed(entity.root, 'post');
+      sys.update(t0 + 5_000);
+      expect(placed(entity.root, 'post').p.distanceTo(home.p) * 3).toBeLessThan(1e-4);
+      expect(placed(entity.root, 'f1_spine').p.distanceTo(spine.p) * 3).toBeGreaterThan(0.3);
+      return spine.p;
+    };
+    const byId = await run();
+    expect((await run({ fall: 'fall', wreck: 'wreck' })).distanceTo(byId) * 3).toBeLessThan(1e-6);
+    expect((await run({ fall: 'fallAlt', wreck: 'wreck' })).distanceTo(byId) * 3).toBeGreaterThan(0.02);
+  }, 60_000);
+
+  it('stands where it stood, with what it carries, after the man it hangs from has gone down', async () => {
+    const { e, at0 } = fallen(await withLauncher(true));
+    expect(placed(e.root, 'f1_spine').p.distanceTo(at0.spine.p) * 3).toBeGreaterThan(0.4);
+    for (const name of ['post', 'tube'] as const) {
+      const now = placed(e.root, name);
+      expect(now.p.distanceTo(at0[name].p) * 3).toBeLessThan(1e-4);
+      expect(now.q.angleTo(at0[name].q)).toBeLessThan(1e-3);
+    }
+  });
+
+  it('starts from where the screen drew it and is home when the blend ends', async () => {
+    const t = await withLauncher(true);
+    const e = instantiateMeshUnit(t, 'inf_squad');
+    e.root.position.set(AT.x, AT.y, AT.z);
+    e.root.rotation.y = AT.yaw;
+    e.root.getObjectByName('f1_spine')!.rotation.y += 0.6; // the gunner was turned to his target
+    const screen = placed(e.root, 'post');
+    const { driver } = buildFigures(e, t, AT, SEED);
+    const home = placed(e.root, 'post');
+    expect(home.p.distanceTo(screen.p) * 3).toBeGreaterThan(0.1);
+    holdStanding(driver, e.root, 0);
+    expect(placed(e.root, 'post').p.distanceTo(screen.p) * 3).toBeLessThan(1e-4);
+    holdStanding(driver, e.root, 0.5);
+    expect(placed(e.root, 'post').p.distanceTo(home.p.clone().lerp(screen.p, 0.5)) * 3).toBeLessThan(1e-4);
+    holdStanding(driver, e.root, 3);
+    expect(placed(e.root, 'post').p.distanceTo(home.p) * 3).toBeLessThan(1e-4);
+  });
+
+  it('falls with the man who was carrying it: only the set-up death leaves it standing', async () => {
+    const t = await withLauncher(true);
+    const says = { ...t, deathByPosture: { deployed: { fall: 'fall', wreck: 'wreck' }, carried: { fall: 'fallAlt', wreck: 'wreckAlt' }, standing: ['post'] } } as const;
+    const die = (fall: 'fall' | 'fallAlt') => {
+      const e = instantiateMeshUnit(says, 'inf_squad');
+      const { driver } = buildFigures(e, says, AT, { ...SEED, pick: { fall, wreck: fall === 'fall' ? 'wreck' : 'wreckAlt' } });
+      return { held: driver.held.map((h) => h.bone.name), moved: driver.bones.map((b) => b.name) };
+    };
+    expect(die('fall').held).toEqual(['post']);
+    expect(die('fall').moved).not.toContain('post');
+    expect(die('fallAlt').held).toEqual([]);
+    expect(die('fallAlt').moved).toContain('post');
+  });
+
+  /** The Rifle Squad with f1's rifle named as the weapon its men set up, killed carrying it. The rifle has a part of its own (a bone),
+   *  or (`under`) is itself the part of a bare mount. */
+  async function carrying(under: boolean, mountScale = 1) {
+    const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/inf_squad.glb`));
+    const rifle = gltf.scene.getObjectByName('f1_weapon')!;
+    const mount = new THREE.Bone();
+    mount.name = 'mount';
+    if (under) {
+      rifle.parent!.add(mount);
+      mount.add(rifle);
+    } else rifle.add(mount);
+    mount.scale.setScalar(mountScale);
+    const DOWN = { fall: 'fall', wreck: 'wreck' } as const;
+    const t = { ...buildMeshUnitTemplate(gltf, 'kdf', 'carried.glb'), deathByPosture: { carried: DOWN, standing: [under ? 'mount' : 'f1_weapon'] } };
+    const e = instantiateMeshUnit(t, 'inf_squad');
+    return { e, ...buildFigures(e, t, AT, { ...SEED, pick: DOWN }) };
+  }
+
+  it('carried, it drops beside the man exactly as his rifle does, though it has parts of its own', async () => {
+    const plain = buildFigures(instantiateMeshUnit(squad, 'inf_squad'), squad, AT, SEED).figures;
+    const { figures } = await carrying(false);
+    // But for its shape: a thing its file names lies on all it is drawn with (its hull), and a rifle on its capsule.
+    expect(figures[1].bodies[11].hull!.length).toBeGreaterThan(30);
+    expect(figures.map((f) => ({ bodies: f.bodies.map((b) => ({ ...b, hull: undefined })) }))).toEqual(plain.map((f) => ({ bodies: f.bodies.map((b) => ({ ...b, hull: undefined })) })));
+    expect(figures[1].bodies.map((b) => b.slung === true), 'eleven of the man, then the rifle').toEqual([...Array<boolean>(11).fill(false), true]);
+  });
+
+  it('a long part of it (a tripod leg) has its own capsule on it, not on the man', async () => {
+    const plain = buildFigures(instantiateMeshUnit(squad, 'inf_squad'), squad, AT, SEED).figures[1].bodies;
+    const { figures, driver } = await carrying(true);
+    const man = figures[1].bodies;
+    expect(man).toHaveLength(12);
+    expect(man.slice(0, 11)).toEqual(plain.slice(0, 11));
+    expect(man[11].slung).toBe(true);
+    expect(man[11].parent).toBe(plain[11].parent);
+    expect(man[11].extra).toEqual([plain[11].capsule]);
+    expect(driver.bones.map((b) => b.name)).toContain('mount');
+  });
+
+  it('carried but hidden, it is no body', async () => {
+    const { figures, driver } = await carrying(true, 0);
+    expect(figures[1].bodies).toHaveLength(11);
+    expect(driver.bones.map((b) => b.name)).not.toContain('mount');
+  });
+
+  it('a hidden one (folded on the walk) is left alone', async () => {
+    const t = await withLauncher(true);
+    t.root.getObjectByName('post')!.scale.setScalar(0);
+    const e = instantiateMeshUnit(t, 'inf_squad');
+    expect(buildFigures(e, t, AT, SEED).driver.held).toEqual([]);
   });
 });

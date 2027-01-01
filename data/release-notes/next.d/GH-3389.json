@@ -1,11 +1,9 @@
 {
-  "$comment": "GH-3389. All three lines are the lead's, word for word: Umm Zeitoun's approved on 30 Dec 2026 (\"Approve both\"), Qarn Hadid's on 31 Dec 2026 with the look of all seven hill maps, and the worn paths' (ruling comments on GH-3389).",
+  "$comment": "GH-3389. Both lines are the lead's, word for word: Umm Zeitoun's approved on 30 Dec 2026 (\"Approve both\"), Qarn Hadid's on 31 Dec 2026 with the look of all seven hill maps (ruling comments on GH-3389). The worn paths' line went out in 0.143.0.",
   "units": [],
   "rules": [
     "Umm Zeitoun has a new look: cut limestone edges, calmer brown ground, and olive trees in rows by the wells and the hamlet.",
     "Qarn Hadid has a new look: cut limestone cliffs with rounded ends, calmer brown ground, and pale olive trees in place of the dark conifers."
   ],
-  "fixes": [
-    "The pale paths that units wear into the ground now show on the Tel Marum maps."
-  ]
+  "fixes": []
 }

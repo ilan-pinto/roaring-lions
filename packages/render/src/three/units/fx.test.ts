@@ -137,6 +137,21 @@ describe('particleBillboardGeometry', () => {
 });
 
 describe('writeParticleInstances', () => {
+  // GH-3095: a flash at a tube's mouth has its CENTRE there. Standing its lower edge on the mouth put a 1.2 m core 1.2 m too high.
+  it('a centred particle has its middle at its height; any other stands on it, and neither goes under the ground', () => {
+    const heightOf = (liftWu: number, centred: boolean, sizePx: number): number => {
+      const ps = new ParticleSystem(4, () => '#FFFFFF');
+      ps.spawn({ count: 1, lifetime_ms: 1000, size_px: sizePx, color_over_life: ['x'], cone_deg: 0 }, 1, 1, 0, 0.2, 5, 0, 0, 0, undefined, 1, liftWu, centred);
+      const out = buffers(4);
+      expect(writeParticleInstances(ps, 0, null, 0, 0, out)).toBe(1);
+      return out.positions[1];
+    };
+    // Magnitude 0.2 draws a 10 px particle at 10 px; a lift pixel is 0.0255155 world units, so its radius is 0.2552.
+    expect(heightOf(0.7, true, 10)).toBeCloseTo(0.7, 4);
+    expect(heightOf(0.7, false, 10)).toBeCloseTo(0.9552, 4);
+    expect(heightOf(0.1, true, 10), 'low down it rests on the ground instead of sinking').toBeCloseTo(0.2552, 4);
+    expect(heightOf(0, true, 10)).toBe(heightOf(0, false, 10));
+  });
   it('writes position, colour, alpha and radius for one freshly spawned particle', () => {
     const ps = new ParticleSystem(8, () => '#00FF80');
     ps.spawn(makeSpec({ size_px: 4, color_over_life: ['x'] }), 10, 20, 0, 1, 5, 0);

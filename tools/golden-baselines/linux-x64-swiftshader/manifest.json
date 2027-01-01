@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "3332c0271e9cf34211a337b73e76f92bf6ff5d57",
-  "blessedAt": "2026-12-31T14:20:24.903Z",
-  "reason": "GH-2961: a fallen soldier lets go of his rifle and it lies on the ground beside him, as the lead approved. Looked at the CI picture of PR 3479 beside dev's: only the fallen and falling men and their rifles changed.",
+  "commit": "156f03f734a2ac128978dd4a0be9fbe21efa7a11",
+  "blessedAt": "2026-12-31T19:41:52.189Z",
+  "reason": "GH-3437: on High the shading no longer spreads across depth edges, so tank decks lose a dark stain and thin edges lose a row of dots. Taken on 156f03f73, with dev merged in and the ground left on the one-sided draw. Look approved by the lead on 31 December.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7f41d05b239c789058876e7d2e2e1d1efd84154f5b04167222202197672679f9"
+      "sha256": "380f9a29fa63135f460c6708ee3ebd74cb0af664a1e1174e957cdc699494c85d"
     },
     "open-ground": {
       "tick": 60,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "e701564a7cac211dfa058433e56b6419f45e8d6f7210713bdf00c1ddcb515918"
+      "sha256": "b97c74eae2d3f8a6e87e4e9bfec2b36f2b771bbe32925d352115e23650c8b914"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "be5679ceb05156a3314627f78e2654f5c4e58f2181b5aeaa30d20569078e075f"
+      "sha256": "7e5c7f1eac95bcc124ca94c3dd32132ff28d5ea5a8ef16e607722f6dec5edef9"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "c1f44e72aa122fc08f8747e35a2915ddd563af0bca429e6f11dc42e88c986700"
+      "sha256": "c11c911179f9be295bca0901277afb3580b27bc7d614c12c9973ee91357a08b5"
     },
     "fogged": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "c1250c1366100ac14fcb41af3963e0e646351aa914d2ae6f67ad23a188aa39e2"
+      "sha256": "4adf77dd4c6ec467423dde94781b489923b20f79bebdb6fdfe61c915f762945e"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "a0d40928858e3a28250bd7a39d037a0777806fdef1d4bbf3058871d275a52da1"
+      "sha256": "736a3606ee41025db1c90b2b27bbafb6b45ad1aa65c37e15d41c4ba4a67342aa"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "562849149d0983de12f921b42c2a9b58b1d0d82872da76ae42a65f38c094cbdf"
+      "sha256": "02dd311e81d4a76d18f456fdfa07ff2e96ed117fd104dc93468f2a5a368c4c71"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "fe6357b2c24e9b0b9878e210ddb7c4686ce7f23da40791af5568dfdb132b4aad"
+      "sha256": "443856be60ce694dafc77dba851366d525a3b0269c9e4340ce3c60d8d356fb29"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "2984461added58eb779e58c5f82fd350d2e4c6cce9b24009a06c0652cde7f10f"
+      "sha256": "667ac844810f9b9feb059910776675010bac939fc92b6e9653cf2c1b5350d3d4"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f5336cb9f162cca4dbc5c95c2178afb247acdccc9193b7f03a2d2541ebf4a551"
+      "sha256": "5e9ac87bd9df79d132fe42cdaf713788b7e8394a5933f611e8d543de26c43db8"
     },
     "fog-floor": {
       "tick": 30,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "4d948a4536b6506d5ec8a53e8595ae18d89642523c797a94321cb02d4fd52d4f"
+      "sha256": "4478f5d3b95a5d854dbfef1b8b7a948f2227f739154fced6e86b999ccdb1b013"
     }
   }
 }
