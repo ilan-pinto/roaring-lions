@@ -3431,6 +3431,8 @@ export class ThreeRenderer implements Renderer {
   /** `flash`: the silhouette meshes currently wearing the flash material,
    *  by entity, with the material each one wore before. */
   private readonly fireLinkFlashed = new Map<number, { mesh: THREE.Mesh; was: THREE.Material | THREE.Material[] }[]>();
+  /** GH-3251: the prisoners' figures already wearing the neutral outline (`stepPrisonerOutlines`). */
+  private readonly prisonerOutlined = new WeakSet<THREE.Object3D>();
   /** One flash material per SIDE, built on first use (polish VR-12): the
    *  flash wears the TARGET's team colour, like the pulse it accompanies. */
   private readonly fireLinkFlashMaterials = new Map<number, THREE.MeshBasicMaterial>();
@@ -5507,6 +5509,7 @@ export class ThreeRenderer implements Renderer {
     this.fireLinkClockS += this.frameDtSeconds(dtMs);
     this.stepFireLinkFlashes();
     this.stepSmokeOutlines();
+    this.stepPrisonerOutlines();
     // Ages every active muzzle-flash and rewrites the shared uFlash* arrays
     // every registered toon-ramp/terrain material already points at -- see
     // `FlashLightManager.step`'s own doc comment. Presentation-only timing
@@ -17239,7 +17242,7 @@ export class ThreeRenderer implements Renderer {
       if (this.fireLinkFlashed.has(id)) continue;
       const root = this.meshUnitEntities.get(id)?.root ?? this.vehicleMeshEntities.get(id)?.root;
       if (!root) continue;
-      const mat = this.fireLinkFlashMat(st.side[id]);
+      const mat = this.fireLinkFlashMat(this.ringSideOf(id));
       const list: { mesh: THREE.Mesh; was: THREE.Material | THREE.Material[] }[] = [];
       // A unit already on a smoke outline is handed to the flash: `was` is
       // the plain team silhouette (never the smoke material), and the smoke
@@ -17256,6 +17259,26 @@ export class ThreeRenderer implements Renderer {
       // GH-943 P3 (T5): the flash outline is a LEGACY material; on node its twin draws from this frame (a no-op on legacy).
       this.queueNodeAdoption(root);
       this.fireLinkFlashed.set(id, list);
+    }
+  }
+
+  /**
+   * GH-3251: a prisoner's occlusion outline is the neutral's, the colour of his ring. His figure was outlined for his own
+   * side when it was stood up (`attachMeshSilhouette`), so it is swapped once, on the first frame that finds him a
+   * prisoner: in a loaded mission that is the frame that stands him up. +0 draw calls, and never swapped back: he fades out in
+   * it. A live hit flash owns the meshes; he is swapped when it ends.
+   */
+  private stepPrisonerOutlines(): void {
+    const st = this.sim.state;
+    for (const [id, e] of this.meshUnitEntities) {
+      if (st.prisoner[id] !== 1 || this.prisonerOutlined.has(e.root) || this.fireLinkFlashed.has(id)) continue;
+      const neutral = this.silhouetteMaterialFor(this.ringSideOf(id));
+      e.root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh && isSilhouette(mesh)) mesh.material = neutral;
+      });
+      this.queueNodeAdoption(e.root); // the shared outline is a LEGACY material; on node its twin draws from this frame
+      this.prisonerOutlined.add(e.root);
     }
   }
 
@@ -17705,6 +17728,7 @@ export class ThreeRenderer implements Renderer {
   private drawsEnvelope(i: number): boolean {
     const st = this.sim.state;
     if (i >= this.snapshottedCount || st.alive[i] === 0) return false;
+    if (st.prisoner[i] === 1) return false; // GH-3251: he no longer fights, so he has no range to show
     // In a versus room a selected hostile shows no range envelope (§5.1).
     if (this.versus && !isOwnSide(st.side[i], this.fogViewer)) return false;
     const type = this.sim.unitTypes[st.typeIdx[i]];
@@ -17713,7 +17737,7 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-3245: the side entity `i`'s ground rings are coloured for, and whose contact mark he wears. His own, but a prisoner
+   * GH-3245: the side entity `i`'s ground rings (and, GH-3251, his outlines) are coloured for, and whose contact mark he wears. His own, but a prisoner
    * (GH-18) is out of the fight and reads as neutral, the colour the minimap's dot already has. Read from the sim's column
    * every frame, so a mission loaded from a save is right from its first one.
    */

@@ -345,12 +345,12 @@ class WorldGTAOPass extends GTAOPass {
         mesh.material = stand;
       }
     });
-    this.bindUpsampleDepth(renderer, writeBuffer, readBuffer);
-    renderer.shadowMap.autoUpdate = false;
-    // The composite reads the scene colour from the READ buffer: the base draws into the write buffer, which it has just filled with a
-    // copy of it, and a target cannot be sampled while it is drawn to.
-    this.blendMaterial.uniforms.tScene.value = readBuffer.texture;
     try {
+      this.bindUpsampleDepth(renderer, writeBuffer, readBuffer);
+      renderer.shadowMap.autoUpdate = false;
+      // The composite reads the scene colour from the READ buffer: the base draws into the write buffer, which it has just filled with a
+      // copy of it, and a target cannot be sampled while it is drawn to.
+      this.blendMaterial.uniforms.tScene.value = readBuffer.texture;
       super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
     } finally {
       renderer.shadowMap.autoUpdate = shadowAutoUpdate;
