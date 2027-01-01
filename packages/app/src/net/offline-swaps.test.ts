@@ -36,6 +36,12 @@ const REQ: OfflineRequest = { map: 'tel_marum', matchup: 'mirror', callsign: 'Ar
 const ALL = { owned: TWELVE, swaps: TWELVE };
 
 const force = (w: MatchWorld, side: 0 | 1): string[] => w.bySide[side].map((i) => w.sim.unitTypes[w.sim.state.typeIdx[i]].id);
+/** GH-3508: a match against the computer also starts each KDF force with a medic team, which a room does not. This takes the medics
+ *  out of a config, so that what is asserted here is asserted against the same literals as before (`offline-medic.test.ts` is
+ *  the medic's own test). */
+const noMedic = (c: MatchConfig): MatchConfig => ({ ...c, seats: c.seats.map((s) => ({ ...s, medic: undefined })) as MatchConfig['seats'] });
+/** The medic team stands after its force (GH-3508). */
+const withMedic = (f: readonly string[]): string[] => [...f, 'inf_medic_squad'];
 const run = (w: MatchWorld, n: number): void => {
   for (let i = 0; i < n; i++) matchTick(w);
 };
@@ -156,19 +162,19 @@ describe('a config whose swaps cannot be fielded is refused', () => {
 
 describe('the world a swap builds', () => {
   it('with no swap it is today\'s, byte for byte: the same types, the standard force, the mirror pin', () => {
-    const w = buildMatchWorld(offlineConfig({ ...REQ, owned: TWELVE }));
+    const w = buildMatchWorld(noMedic(offlineConfig({ ...REQ, owned: TWELVE })));
     expect(w.swapsBySide).toEqual([[], []]);
     expect(w.sim.unitTypes).toHaveLength(ROOM_TYPES);
     expect([force(w, 0), force(w, 1)]).toEqual([STANDARD, STANDARD]);
     for (let i = 0; i < 200; i++) w.sim.tick();
     expect(w.sim.hash()).toBe(TEL_MARUM_MIRROR_PIN);
   });
-  it('each special stands in its partner\'s place in the order; the force is still 15 bodies a side', () => {
+  it('each special stands in its partner\'s place in the order; the force is still 15 bodies a side, and the medic', () => {
     const plain = buildMatchWorld(offlineConfig(REQ));
     const w = buildMatchWorld(offlineConfig({ ...REQ, ...ALL }));
     expect(w.swapsBySide).toEqual([PAIRS, PAIRS]);
-    expect([force(w, 0), force(w, 1)]).toEqual([SWAPPED, SWAPPED]);
-    // Entity ids are the standard world's: the friendly end's 15, then the other end's.
+    expect([force(w, 0), force(w, 1)]).toEqual([withMedic(SWAPPED), withMedic(SWAPPED)]);
+    // Entity ids are the standard world's: the friendly end's 15, then the other end's, then the two medics.
     expect(w.bySide).toEqual(plain.bySide);
     // The roster a room registers is untouched, index for index; the five swapped-in types a room holds back are appended.
     const ids = (x: MatchWorld): string[] => x.sim.unitTypes.map((t) => t.id);
@@ -179,12 +185,12 @@ describe('the world a swap builds', () => {
   });
   it('against Easy the computer has 13 bodies, no Lavi and no ambush tank; the player has all 15 and theirs', () => {
     const w = buildMatchWorld(offlineConfig({ ...REQ, ...ALL, level: 'easy' }));
-    expect(force(w, 0)).toEqual(SWAPPED);
-    expect(force(w, 1)).toEqual(['ifv_namer', 'ifv_namer', 'apc_eitan', 'inf_grenadier', 'inf_squad', 'inf_squad', 'at_nlos_team', 'spg_long_range', 'recon_zikit', 'ugv_recon_dog', 'demo_tzav', 'heli_peten_gunship', 'at_team']);
+    expect(force(w, 0)).toEqual(withMedic(SWAPPED));
+    expect(force(w, 1)).toEqual(withMedic(['ifv_namer', 'ifv_namer', 'apc_eitan', 'inf_grenadier', 'inf_squad', 'inf_squad', 'at_nlos_team', 'spg_long_range', 'recon_zikit', 'ugv_recon_dog', 'demo_tzav', 'heli_peten_gunship', 'at_team']));
   });
   it('against Medium the computer\'s one Lavi left becomes the ambush tank', () => {
     const w = buildMatchWorld(offlineConfig({ ...REQ, ...ALL, level: 'medium' }));
-    expect(force(w, 1)).toEqual(SWAPPED.filter((_, i) => i !== 1));
+    expect(force(w, 1)).toEqual(withMedic(SWAPPED.filter((_, i) => i !== 1)));
   });
   it('KDF against Sarim to a goal: the player swaps, Sarim fields its own force unchanged', () => {
     const r = { ...REQ, map: 'wadi_tarfan', matchup: 'kdf' as const, winMode: 'camp' as const };
@@ -192,14 +198,14 @@ describe('the world a swap builds', () => {
     const w = buildMatchWorld(offlineConfig({ ...r, ...ALL }));
     const kdf = w.factions[0] === 'kdf' ? 0 : 1;
     const sarim = kdf === 0 ? 1 : 0;
-    expect(force(w, kdf)).toEqual(SWAPPED);
+    expect(force(w, kdf)).toEqual(withMedic(SWAPPED));
     expect(force(w, sarim)).toEqual(force(plain, sarim));
     expect(w.swapsBySide[sarim]).toEqual([]);
   });
   it('a picked subset swaps only what it names', () => {
     const w = buildMatchWorld(offlineConfig({ ...REQ, owned: TWELVE, swaps: ['demo_tzav', 'spg_long_range'] }));
     const want = STANDARD.map((id) => (id === 'mortar_team' ? 'spg_long_range' : id === 'dozer_d9' ? 'demo_tzav' : id));
-    expect([force(w, 0), force(w, 1)]).toEqual([want, want]);
+    expect([force(w, 0), force(w, 1)]).toEqual([withMedic(want), withMedic(want)]);
   });
   it('the order a config lists its swaps in changes nothing: the same pairs, the same world', () => {
     const c = offlineConfig({ ...REQ, ...ALL });
@@ -228,8 +234,8 @@ describe('the world a swap builds', () => {
     const plain = buildMatchWorld(offlineConfig({ ...REQ, level: 'easy' }));
     run(plain, 200);
     expect(a.sim.hash()).not.toBe(plain.sim.hash());
-    // With no swap the scrubbed words are what they always were.
-    expect([scrubbedConfig(offlineConfig(REQ)).matchId, scrubbedConfig(offlineConfig(REQ)).code]).toEqual(['replay', 'REPLAY']);
+    // With no swap and no medic the scrubbed words are what they always were.
+    expect([scrubbedConfig(noMedic(offlineConfig(REQ))).matchId, scrubbedConfig(noMedic(offlineConfig(REQ))).code]).toEqual(['replay', 'REPLAY']);
   });
 });
 
@@ -238,7 +244,7 @@ describe('the shell', () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const main = readFileSync(join(__dirname, '../main.ts'), 'utf8');
-    expect(main).toMatch(/versusUnitTypes\(versusFactions, versusWorld\?\.swapsBySide\)/);
+    expect(main).toMatch(/versusUnitTypes\(versusFactions, versusWorld\?\.swapsBySide, versusWorld\?\.medicBySide\)/);
   });
   it("GH-3350: playComputer turns the screen's ticks into the request through fieldedRequest, with the ACCOUNT's list, and writes neither field itself", async () => {
     const { readFileSync } = await import('node:fs');

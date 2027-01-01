@@ -27,6 +27,9 @@ const typesOn = (w: ReturnType<typeof buildMatchWorld>, side: 0 | 1): string[] =
   return w.bySide[side].map((e) => byIdx.get(w.sim.state.typeIdx[e]) ?? '?');
 };
 
+/** What a force fields against the computer: a KDF force has its medic team too, after it (GH-3508). */
+const fielded = (force: readonly (readonly [string, ...unknown[]])[]): string[] => [...force.map(([u]) => u), ...(force === VERSUS_KDF ? ['inf_medic_squad'] : [])];
+
 /** The world's hash after the computer has made its first decisions, both seats played through the shipped transport. */
 function playedHash(req: OfflineRequest, ticks: number): number {
   const { transport, config } = offlineMatch(req);
@@ -61,7 +64,7 @@ describe('absent a level, the computer seat is today\'s, byte for byte', () => {
     const a = buildMatchWorld(offlineConfig(REQ));
     const b = buildMatchWorld(offlineConfig({ ...REQ, level: 'hard' }));
     expect(b.sim.hash()).toBe(a.sim.hash());
-    expect(typesOn(a, 1)).toEqual(VERSUS_KDF.map(([id]) => id));
+    expect(typesOn(a, 1)).toEqual(fielded(VERSUS_KDF));
     // Hard now scouts, retreats and takes the weakest contact first: its play departs from the no-level commander's after its first decisions.
     // Absent a level, the play is what it always was (`commanderOptionsOf(undefined)` is `{}`, pinned in computer-seat.test.ts).
     expect(playedHash({ ...REQ, level: 'hard' }, 260)).not.toBe(playedHash(REQ, 260));
@@ -89,14 +92,14 @@ describe('at a level, the computer fields its force minus exactly what the level
     const computerSide = config.seats[COMPUTER_SEAT].side;
     const humanSide = config.seats[HUMAN_SEAT].side;
     // The human's force is the whole force.
-    expect(typesOn(w, humanSide)).toEqual(VERSUS_KDF.map(([id]) => id));
+    expect(typesOn(w, humanSide)).toEqual(fielded(VERSUS_KDF));
     // The computer's is the whole force less the named units, counted type by type.
     const count = (ids: readonly string[]): Record<string, number> => ids.reduce<Record<string, number>>((m, x) => ({ ...m, [x]: (m[x] ?? 0) + 1 }), {});
-    const want = count(VERSUS_KDF.map(([u]) => u));
+    const want = count(fielded(VERSUS_KDF));
     for (const [u, n] of Object.entries(withhold)) want[u] = Math.max(0, (want[u] ?? 0) - n);
     for (const u of Object.keys(want)) if (want[u] === 0) delete want[u];
     expect(count(typesOn(w, computerSide))).toEqual(want);
-    expect(w.bySide[computerSide].length).toBe(VERSUS_KDF.length - Object.values(withhold).reduce((a, b) => a + b, 0));
+    expect(w.bySide[computerSide].length).toBe(fielded(VERSUS_KDF).length - Object.values(withhold).reduce((a, b) => a + b, 0));
   });
 
   // The bot seat reads the withhold of the faction IT plays: Kornets as Sarim, Lavis as KDF, whatever the human plays.
@@ -112,12 +115,13 @@ describe('at a level, the computer fields its force minus exactly what the level
     expect(config.seats[HUMAN_SEAT].withhold).toBeUndefined();
     expect(validateConfig(JSON.parse(JSON.stringify(config)))).not.toBeNull();
     const w = buildMatchWorld(config);
-    expect(typesOn(w, config.seats[HUMAN_SEAT].side)).toEqual(humanForce.map(([u]) => u));
+    expect(typesOn(w, config.seats[HUMAN_SEAT].side)).toEqual(fielded(humanForce));
     const [[unit, n]] = Object.entries(want);
     const bot = typesOn(w, config.seats[COMPUTER_SEAT].side);
-    expect(bot.length).toBe(botForce.length - n);
+    expect(bot.length).toBe(fielded(botForce).length - n);
     expect(bot.filter((u) => u === unit).length).toBe(botForce.filter(([u]) => u === unit).length - n);
-    expect(bot).toEqual(versusForceOf(config.seats[COMPUTER_SEAT].faction, want, w.anchors).map(([u]) => u));
+    const botFaction = config.seats[COMPUTER_SEAT].faction;
+    expect(bot).toEqual([...versusForceOf(botFaction, want, w.anchors).map(([u]) => u), ...(botFaction === 'kdf' ? ['inf_medic_squad'] : [])]);
   }, 120_000);
 
   it('withholds the LAST placements of a type and keeps every other placement in order', () => {

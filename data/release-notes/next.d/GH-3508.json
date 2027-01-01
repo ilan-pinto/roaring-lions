@@ -1,0 +1,6 @@
+{
+  "$comment": "Both lines as recorded on GH-3508 on 1 Jan 2027.",
+  "units": [],
+  "rules": ["In matches against the computer, each KDF force now starts with a medic team, yours and the computer's. Online matches are unchanged."],
+  "fixes": ["Before a mission, your medic team is now the first card in your force."]
+}
