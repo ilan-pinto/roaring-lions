@@ -23,7 +23,7 @@ The four Jurf Nadi plans were replayed down their own ledgers, as the playtest p
 | e0d07ef3e, this branch | 28 (8 and 24 lost) | 288 won |
 
 - Seed 8 plays the same on dev and on this branch: same routes, same losses, same second. Dev first loses it at 93ac06582 (GH-3494, PR 3501).
-- Over 301 seeds the three commits win the same share, 95 to 96%. One seed changed hands; the plan did not get weaker.
+- Over 301 seeds the three commits win the same share, 95 to 96%. PR 3501 turned two seeds to a loss (8 and 215) and one to a win (220); that is no sign of a weaker plan.
 
 ### How seed 8 is lost (the same on dev and on the branch)
 
