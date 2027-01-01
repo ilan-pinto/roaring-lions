@@ -108,6 +108,31 @@ describe('withAoOccludersOnly: the AO-exempt filter', () => {
     expect(w.smoke.visible).toBe(false);
     expect(w.sun.shadow.autoUpdate).toBe(true);
   });
+
+  // GH-3437: the stand-ins are asked for while meshes are already hidden, so a throw there restores too.
+  it('restores what it had hidden and swapped when a stand-in throws part way through the scene', () => {
+    const w = world();
+    const cut = new THREE.Mesh(w.terrain.geometry, new THREE.MeshBasicMaterial());
+    cut.userData.rlCutAo = true;
+    w.scene.add(cut);
+    const own = w.terrain.material;
+    const stand = new THREE.MeshBasicMaterial();
+    expect(() =>
+      withAoOccludersOnly(
+        w.scene,
+        AO_MATHS.isOccluder,
+        () => undefined,
+        () => {
+          throw new Error('mask material');
+        },
+        () => stand
+      )
+    ).toThrow('mask material');
+    expect(w.backdrop.visible).toBe(true);
+    expect(w.smoke.visible).toBe(true);
+    expect(w.terrain.material).toBe(own);
+    expect(w.sun.shadow.autoUpdate).toBe(true);
+  });
 });
 
 describe('the node AO stage', () => {
