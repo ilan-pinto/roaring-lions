@@ -41,6 +41,8 @@
  *    (by up to `RIPPLE_TILT_DEG` per ring) and swings the reflectance by
  *    `RIPPLE_REFLECT_SWING` (+-15%). The summed tilt is CAPPED at
  *    `RIPPLE_TILT_DEG` (8 degrees): two rings can land on one point.
+ *  - RING GLINT (GH-1361 slice 2; the `full` tier only): the flank of a ripple ring that mirrors the bright side of the sky. See
+ *    `glintAt`.
  *  - ROUGHNESS: open 0.62, road mud 0.45, basalt top 0.55, water 0.08, each
  *    blended by its own weight, written into three's `roughnessFactor`.
  *
@@ -195,7 +197,7 @@ function ringAt(
   cx: number,
   cz: number,
   k: number
-): { s: number; dx: number; dz: number; d: number } {
+): { s: number; dx: number; dz: number; d: number; u: number; radius: number; birth: number } {
   const ka = k * RIPPLE_RING_STRIDE;
   const hx = tileHash(cx + RIPPLE_X_STREAM[0] + ka, cz + RIPPLE_X_STREAM[1]);
   const hz = tileHash(cx + RIPPLE_Z_STREAM[0] + ka, cz + RIPPLE_Z_STREAM[1]);
@@ -210,7 +212,7 @@ function ringAt(
   const dz = pz - centreZ;
   const d = Math.hypot(dx, dz);
   const band = clamp01(1 - Math.abs(d - radius) / RIPPLE_BAND_HALF_TILES);
-  return { s: (1 - u) * band * Math.sign(d - radius), dx, dz, d };
+  return { s: (1 - u) * band * Math.sign(d - radius), dx, dz, d, u, radius, birth: Math.floor(x) };
 }
 
 /**
@@ -240,4 +242,93 @@ export function rippleAt(px: number, pz: number, tSec: number): Ripple {
   const raw = rippleRaw(px, pz, tSec);
   const [ox, oz] = capOffset(raw.offsetX, raw.offsetZ);
   return { offsetX: ox, offsetZ: oz, swing: raw.swing };
+}
+
+/**
+ * RING GLINT (GH-1361 slice 2, the second version, 23 Dec 2026). The first drew round points on water that caught the SUN: in motion they
+ * read as white dots with nothing that caused them, and an overcast map has no sun to catch. So the light now comes from the ring a
+ * raindrop leaves, and it is the SKY's.
+ *
+ * A ring's flank is tilted water. On one side it is turned toward the half-vector between the bright part of the sky (the side the sun
+ * stands behind the cloud) and the camera, and there it mirrors that sky: a short, flat dash along the ring's edge (`GLINT_ARC_*`). The rest
+ * of the ring shows faintly (`GLINT_RING`), so the dash has something to belong to. Each birth of a ring draws its own brightness from the
+ * tile hash (`glintBrightness`), most of them dim and many none at all; it rises as the ring opens and dies as the ring fades.
+ *
+ * The shader adds `uWetSky x uGlitterGain x glintAt x coverage x glitterSight` to the lit colour. `uWetSky` is the
+ * overcast's average, about 0.43 linear, and the patch the sun stands behind is taken as 1.6 times that, about 0.69. The whole patch is
+ * added, where real water at this angle returns a few percent of it: an exaggeration, on purpose, so the dash reads at play zoom.
+ * Over dark water the sum stays under the bloom threshold (1.0), so nothing blooms at any zoom.
+ *
+ * **Never through the fog of war.** The term is multiplied by `glitterSight` of the fog pass's own shroud texture: exactly 0 over every
+ * tile that is not in sight now.
+ */
+/** The bright patch of the overcast over its average. */
+export const GLINT_GAIN = 1.6;
+/** The dash: full where the ring's flank is within this cosine of the lit direction (20 degrees), gone at the second (55 degrees). */
+export const GLINT_ARC_FULL_COS = 0.94;
+export const GLINT_ARC_NONE_COS = 0.57;
+/** The rest of the ring, as a share of its dash. */
+export const GLINT_RING = 0.15;
+/** The line's half-width along the ring's radius: this many pixels, between these two in tiles. */
+export const GLINT_LINE_PIXELS = 1.8;
+export const GLINT_LINE_MIN_TILES = 0.012;
+export const GLINT_LINE_MAX_TILES = 0.03;
+/** The share of a ring's life its light takes to rise. Not shorter: under about 0.2 the ring is still smaller than its own line at zoom 1, so
+ *  a glint that is bright by then is a white dot first and a ring after. */
+export const GLINT_RISE = 0.35;
+/** The share of births that show no light at all; above it, brightness climbs from 0 to 1 as a square, so a bright one is rare. */
+export const GLINT_DARK_SHARE = 0.3;
+/**
+ * The shroud value (0..1) at which a glint starts to show, and where it is full. A tile that is NOT in sight reads at most 0.876 at any
+ * point of it, whatever its neighbours are (the corner of one explored tile in the middle of ground in sight, after the 3x3 blur and
+ * the bilinear sample), so below 0.88 there is no glint at all. `wet-shading.test.ts` measures that.
+ */
+export const GLITTER_SIGHT_LO = 0.88;
+export const GLITTER_SIGHT_HI = 1;
+/** A fresh `tileHash` stream, as the ripples' are; each birth steps the first coordinate by a stride. */
+export const GLINT_BIRTH_STREAM: readonly [number, number] = [16033, 16141];
+export const GLINT_BIRTH_STRIDE = 797;
+
+/** How much of a glint the fog of war lets through, from the shroud texture's value (0 never seen, 0.502 explored, 1 in sight). */
+export function glitterSight(shroud: number): number {
+  return smoothstep(GLITTER_SIGHT_LO, GLITTER_SIGHT_HI, shroud);
+}
+
+/** One birth's brightness, 0..1, from its hash. */
+export function glintBrightness(hash: number): number {
+  const b = clamp01((hash - GLINT_DARK_SHARE) / (1 - GLINT_DARK_SHARE));
+  return b * b;
+}
+
+/**
+ * The lit direction on the ground, world `(x, z)`, unit length: the horizontal part of the half-vector between the way to the bright sky
+ * (`toSky`, the scene's sun direction) and the way to the camera (`toCamera`), both unit vectors.
+ */
+export function glintDirection(toSky: Vec3, toCamera: Vec3): [number, number] {
+  const x = toSky[0] + toCamera[0];
+  const z = toSky[2] + toCamera[2];
+  const n = Math.hypot(x, z);
+  return n < 1e-6 ? [0, 0] : [x / n, z / n];
+}
+
+/**
+ * The light on the rings at world `(px, pz)`, sim time `tSec`, 0..1. `lit` is `glintDirection`; `pixelTiles` is one pixel's size on
+ * screen in tiles, which sets the line's width: a line thinner than a pixel is dimmed by its share of one instead of breaking up.
+ */
+export function glintAt(px: number, pz: number, tSec: number, lit: readonly [number, number], pixelTiles = 0): number {
+  const cx = Math.floor(px / RIPPLE_CELL_TILES);
+  const cz = Math.floor(pz / RIPPLE_CELL_TILES);
+  const half = Math.min(GLINT_LINE_MAX_TILES, Math.max(GLINT_LINE_MIN_TILES, GLINT_LINE_PIXELS * pixelTiles));
+  const thin = Math.min(1, (2 * half) / Math.max(pixelTiles, 1e-5));
+  let sum = 0;
+  for (let k = 0; k < RIPPLES_PER_CELL; k++) {
+    const r = ringAt(px, pz, tSec, cx, cz, k);
+    const line = 1 - smoothstep(0, half, Math.abs(r.d - r.radius));
+    if (line <= 0) continue;
+    const birth = tileHash(cx + GLINT_BIRTH_STREAM[0] + k * RIPPLE_RING_STRIDE + r.birth * GLINT_BIRTH_STRIDE, cz + GLINT_BIRTH_STREAM[1]);
+    const facing = (r.dx * lit[0] + r.dz * lit[1]) / Math.max(r.d, 1e-5);
+    const arc = GLINT_RING + (1 - GLINT_RING) * smoothstep(GLINT_ARC_NONE_COS, GLINT_ARC_FULL_COS, facing);
+    sum += glintBrightness(birth) * arc * line * smoothstep(0, GLINT_RISE, r.u) * (1 - r.u * r.u);
+  }
+  return Math.min(1, sum) * thin;
 }

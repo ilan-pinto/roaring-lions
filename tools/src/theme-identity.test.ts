@@ -161,6 +161,10 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * the census did not move. Checked by hashing the same source with those two branches taken out: all four of GH-3031's digests came back.
  *      arid, green and highland: f15a49f87a95. Was c255f8507ae3.
  *      wetland:                  93cb3fad50dc. Was 1ec02d14d1a7.
+ * GH-1361 slice 2 (the glint on ripple rings, `high` on a rain map): the wetland's `program` (a fifth THEME_WET block and the terms in
+ * the header and colour blocks) and its `scene` (the ground's three new uniform names), regenerated. Its `light` did not move.
+ *      wetland:                  program 6e87c8818148. Was 0ce466f4749b.   scene 22cd8d312eb7. Was 93cb3fad50dc.
+ *      arid, green and highland: unchanged, all three lines.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
@@ -435,6 +439,9 @@ function stripWetBlocks(src: string): string {
 /** The uniforms only a wet ground declares (`GroundMaterial`'s `wetUniforms`), as literals. */
 const WET_UNIFORMS = [
   'uControlC',
+  'uGlitterDir',
+  'uGlitterGain',
+  'uGlitterShroud',
   'uMarshAmp',
   'uMarshReflect',
   'uPuddleReflect',
@@ -557,7 +564,7 @@ describe('the ground program and the boot light, per shipped theme (GH-871)', ()
       const p = wet.programParts;
       // Non-vacuous: the blocks are there to remove (four of them, one per
       // anchor), the define is set and the cache key is the wet program's.
-      expect(p.fragment.match(/#ifdef THEME_WET/g)?.length).toBe(4);
+      expect(p.fragment.match(/#ifdef THEME_WET/g)?.length).toBe(5);
       expect(p.vertex).not.toContain('THEME_WET');
       expect(p.defines).toEqual({ STANDARD: '', THEME_WET: '' });
       expect(p.cacheKey).toBe('rl-ground-wet');

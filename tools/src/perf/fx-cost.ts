@@ -558,7 +558,7 @@ async function installWetHarness(page: Page, frames: number, probeNames: readonl
           if (!prog || typeof prog.cacheKey !== 'string') throw new Error('fx-cost: probe: the ground material has no current program to read a cacheKey from');
           return prog.cacheKey as string;
         };
-        const same = want.rim === orig.rim && want.ripples === orig.ripples && want.roughness === orig.roughness;
+        const same = want.rim === orig.rim && want.ripples === orig.ripples && want.roughness === orig.roughness && want.glitter === orig.glitter;
         let origKey = '';
         cfgs[key] = {
           off: () => {
@@ -569,6 +569,8 @@ async function installWetHarness(page: Page, frames: number, probeNames: readonl
           on: () => r.debugSetWetProgram(orig),
           check: () => {
             if (!same && keyOf() === origKey) throw new Error(`fx-cost: probe ${name}: the swap left the same compiled program, the timing would be a no-op`);
+            // GH-1361 slice 2: with no gain the glitter's branch is never taken, and the row would time nothing.
+            if (!want.glitter && orig.glitter && !(r.groundMat.uniforms.uGlitterGain?.value > 0)) throw new Error(`fx-cost: probe ${name}: the glitter's gain is 0 (reduced motion, or the glint layer is hidden)`);
             if (same && keyOf() !== origKey) throw new Error(`fx-cost: probe ${name}: names the preset's own program but the key moved`);
           },
         };
