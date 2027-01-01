@@ -15,8 +15,8 @@
  * width.
  *
  * A RUN OF ONE-TILE STEPS, rock that crosses the tiles at 45 degrees, has sides too short for that. A curve takes half a side, so
- * it moves a step's corner by 0.18 of a tile, and the corner stands 0.35 off the line through the sides' middles: half of every
- * tooth is left. `swept` moves the whole side nearly onto that line instead (GH-3389).
+ * it moves a step's corner by about 0.14 of a tile, and the corner stands 0.35 off the line through the sides' middles: three
+ * fifths of every tooth is left. `swept` moves the whole side nearly onto that line instead (GH-3389).
  *
  * A LONG BEND is drawn on tiles as long treads and short risers. Rounding each step alone left a row of scallops, so along a
  * tread the face DRIFTS: from a little out of its tile line at the step's inner corner to well inside it at the outer one,
