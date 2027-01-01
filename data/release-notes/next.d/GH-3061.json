@@ -1,7 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "Radio lines in missions now stay up long enough to read before the next one replaces them."
-  ]
-}

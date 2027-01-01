@@ -1,7 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "The game now loads on a return visit even if your browser can't open its stored copy of the game's files."
-  ]
-}

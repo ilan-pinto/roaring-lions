@@ -204,10 +204,9 @@ budget. The manager then split the budget per side, after the sim-guard found th
 - **The budget.** `FIELD_BUILD_BUDGET_CELLS` (524,288, `tuning.ts`) a tick, split evenly between the sides (`fbSide`). Each side's
   group orders may build half of it a tick: 64 fields at 64x64, 113 at 48x48, 40 at 80x80, 28 at 96x96, 17 at 124x124. The key is side 0, side 1,
   or any other side, by `fpSideOf`, never the order commands apply in.
-  - Only a group order's slot fields (slot, two members or more) and their anchors are charged (`chargedField`, read as a
-    difference of `fbCells`), and only they are deferred.
-  - A single order, a formation's checkpoint field, a patrol, a garrison walk, recovery and every other caller build as before,
-    uncharged. A map change's repairs and recomputes (`recomputeFields`) are outside the count as well.
+  - Only the fields of move orders and a group's anchors are charged (`chargedField`, read as a difference of `fbCells`), and only
+    they are deferred.
+  - A formation's checkpoint field, a garrison walk, recovery and every other caller build as before, uncharged. A map change's repairs and recomputes (`recomputeFields`) are outside the count as well.
   - A cached field costs nothing.
   - **Why this much (doubled from 262,144 on 31 Dec 2026, the manager's ruling).** Equal shares are not equal waits, because one army is
     twice as large. In a placed KDF against Sarim room the KDF orders 13 ground units and Sarim 26 or 27. At 14 fields a side a tick
@@ -221,6 +220,25 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - A side's first build of a tick is always affordable, so a map whose single field is over the half still makes progress,
     a field a tick.
   - So a side's orders cost at most its half plus one anchor per domain per order.
+- **An order a unit (31 Dec 2026).** An order of one unit, a patrol's leg (the sim gives each patroller its own) and an exact
+  order have no click but their own goal, so past the half there is no anchor (`fpAnchor` -1, `fieldRef` -1): the unit keeps its order
+  (`moving` 1) and STANDS until the drain builds its field, then walks exactly the route it always did. `stepMovement` holds it only while
+  the entry is this order's (tile and goal agree), so a rule that sends it straight at another point is not held.
+  - **Why it stands.** A mover with no field walks straight at its goal, into a wall or wire or the wrong side of a house for up to 2 tiles.
+  - **The lone order.** Each side's first one in a tick may go one field past the half (`fieldBudgetSpent`'s `lone`), so a unit picked out
+    while a big order is still being served sets off at once. So a side builds at most its half, its anchors and one more. Not in
+    the big order's own tick when that order built an anchor past the half: the lone unit then waits its turn.
+  - **To other bodies it is standing.** `fpStands` is the one test, read by `stepMovement` and by `sepMoves`, so nobody waits behind it
+    as if it were about to move, and it starts no crossing course of its own. An attack order's "was it under way" (GH-2990, site C) asks
+    `sepOnItsWay` instead: it is about the tick before the order, and a hull caught inside another must still clear it. Fire and
+    detection read `moving`, so to them it moves, as a member held at a formation checkpoint does.
+  - **Measured** (300 units, an order each in one tick, main-thread CPU ms, busy M5 Pro): 129 to 34 ms on `long_crest`, 223 to 35 on a
+    124x124 map, the last unit served after 3 and 6 ticks. At 48x48 nobody waits and the cost stays as it was (35 ms on `tel_marum`).
+  - **A patrol searches its waypoint once (GH-3484).** Each patroller is an order of its own, so each walked the ground round the same
+    waypoint for a free tile, wider as the near tiles filled: about 80 ms of 111 on `long_crest`. `stepPatrolStance` hands a memo of those
+    walks from leg to leg (`sharedWalk` in `formation.ts`, keyed on the mask's identity, the origin and the depth, at most 64). It lives
+    for one pass, in which no mask can change, so it is no state. Longest tick, 300 units: 165 to 42 ms on `long_crest`, 282 to 37 at
+    124x124, 50 to 29 on `tel_marum`. Every slot is the one it was: 300 patrollers on five maps, 900 ticks, the same hash each tick.
 - **The lists.** One FIFO per side key, an intrusive list: `fpFirst`, `fpLast` and `fpCount` per key, `fpNext` per unit (-1 at the
   end and for a unit not queued). Per unit, three columns: the slot tile (`fpTile`, -1 when not queued, so a unit is in a list at
   most once), its domain (`fpDomain`), and the anchor index it walks (`fpAnchor`). A unit re-ordered while still queued keeps its
@@ -230,11 +248,11 @@ budget. The manager then split the budget per side, after the sim-guard found th
   drains oldest first against that side's half, so an older order is served before a newer one, and what is left is what the
   commands may spend.
   - **When an entry is honoured.** Only while the unit is alive, still `moving`, still follows the anchor it was queued with, and
-    still has the queued tile as its goal tile.
+    still has the queued tile as its goal tile (a unit that stands: still has no field and that goal tile).
   - **When it is dropped.** Anything else means something already decided where the unit goes: a death, `removeFromPlay`, an
     arrival, a halt, a newer order, a call, or any rule that rewrote `fieldRef`.
     One exception: a landed aircraft waiting to lift (`stepAirCarriers`) has `moving` 0 with its goal kept, so its entry is
-    dropped and it never gets its own field. It flies the anchor's field to the click, then straight to its slot.
+    dropped and it never gets its own field. It flies the anchor's field to the click, then straight to its slot (with no anchor, straight to its goal).
     A helicopter given an order while it is armed on its pad (`stepRearm`, GH-3261) is the same case.
   - **Bodies on foot (GH-3293).** A queued member that waits for, steers round or passes through another team keeps its goal,
     `moving` and `fieldRef`, so its entry stands and it gets its own field on time. Until then its crossing course (`sepSetCourse`) and a
@@ -267,8 +285,7 @@ budget. The manager then split the budget per side, after the sim-guard found th
   breach check's detour test (cost to the anchor against the distance to the slot) can read a deferred member as detouring,
   and a member on the anchor's goal tile falls through to the wall scan. Only a side no person holds breaches, and no AI side
   reaches its half today, so it is unreachable in shipped play; it becomes live if an AI side ever defers.
-- **What it is not.** Many single orders in one tick (the spike's `scatter` scene: a goal for every unit, a command each) are
-  not spread: none of them is a group order's slot. Share (option A) would also cut the pool's watermark. It is its own slice if
+- **What it is not.** A garrison or demolish walk's scratch field (`snapReachableTile`) is not spread. Share (option A) would also cut the pool's watermark. It is its own slice if
   memory ever matters (4.3-4.9 MiB at 300 units on 64x64).
 - **Measured at 524,288 cells** (31 Dec 2026, a very busy M5 Pro; main-thread CPU ms, the lowest of 9 identical worlds a tick, dev the
   lowest of 5 to 7; 300 units, both sides ordered in one tick). The order's longest tick, dev to here: `milh_flats_l` 120 to 45,
@@ -296,7 +313,7 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - **On the join with dev 09be7051d** (31 Dec 2026, a busy M5 Pro; main-thread CPU ms, the lowest of 7 identical worlds a tick; 300
     units, both sides ordered in one tick). The order's longest tick: `long_crest` 114 to 34 ms, `milh_flats_l` 123 to 29,
     `rujm_sawda` 80 to 32, `tel_marum` 33 to 22.
-  - **The `scatter` scene** (a goal and a command for each unit) is unchanged at 64x64: 32.12 ms, 244 builds, as said above.
+  - **The `scatter` scene** (a goal and a command for each unit) read 32.12 ms and 244 builds at 64x64 before an order a unit was queued as well.
 
 ---
 
@@ -2170,6 +2187,30 @@ in GH-421's separation as vehicles do: no push, stop at contact, the valve. The 
   the hand-over at a carrier's tail needs no valve.
 - `pnpm spacing:census` reads a foot body from the unit's JSON since this slice; its own `FOOT_RADIUS` table is the body of a
   type that declares none (a tree from before it), where `at_team` and `yahalom_squad` are still the design's first 0.45.
+
+### Engineers sent to the ground beside a wall (GH-3494, 31 Dec 2026)
+
+A team on foot that brings buildings down by itself (`canDemolish`, not `placed`), on its last leg to ground within reach of
+a building it would charge from there, is not ended by a VEHICLE on the spot, parked or rolling to it, until it is in reach
+(`demoLeg`, asked in `stepMovement` of a blocked step only): the valve lets the team past, as it does for a team ordered onto
+the wall itself. **It passes no team on foot, of either side**: there it waits, goes round or stops as any walk does, and
+since `sepBlockedBy` returns a parked vehicle first, the step is asked again of the foot bodies alone (`footOnly`). Without
+that second look two teams sent to one vehicle ended on top of each other inside it; with the rule in `footJobLeg`, as first
+written, the team walked into any squad standing there. Passing only a STOPPED vehicle left 98 of 1,000 random layouts of a
+team and a vehicle sent to one spot idle: the walk ended at a vehicle about to stop there.
+**Nor is such a walk ever held off the vehicle (`held`), in reach or out**: a detour begun beside another team, or in reach
+of the wall, was dropped with its count by the next step out of reach that only the vehicle blocked, and the team shuffled
+on the spot, for up to 8 minutes. So a team already in reach that is sent along the wall past a vehicle stops at it and
+sets its charge there, where any other team goes round. "In reach" is of the building the clicked spot picks: measured to any
+building, a team between two houses brought down the one it started beside. A search of random layouts found both; the first draft of the search used a generator
+with a short loop, so check that the layouts differ before trusting a count. The valve still opens after its 40 ticks at a
+vehicle with a squad in it, as on any walk, so a team can end inside a squad there (about as often as without the rule).
+`demoPick` is the one search for "which building", for the leg and for the charge, so a hall, a fence or the side's own camp
+never makes one. Every other team, and a dozer, still ends at contact, and so does an engineer team that is searching,
+fleeing or held after a breach. **The walk ends on the first tick in reach, which can be inside the vehicle's outline, and
+the team stays there for the charge and until its next order** (276 of 2,000 random layouts), as it does on an order onto the wall. Why not "go on to the nearest free place": measured,
+and it failed. At Qarn Hadid II the parked Lavi and Namer close the pocket in front of the wall, so there is often no free
+place in reach and no way to one (25 of 30 seeds still idle, against 30 of 30).
 
 ### Two teams on crossing courses walk through each other (GH-3293, 30 Dec 2026)
 
