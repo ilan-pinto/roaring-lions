@@ -37,6 +37,14 @@ const TEAM: UnitTypeJson = {
   sensors: { optics: 1, sight_tiles: 16, signature: 0.4 },
   weapons: [{ id: 'rc_missile', type: 'atgm', range_tiles: 10, accuracy: 0.9, penetration: 600, damage: 50, rof_per_min: 6, magazine: 2 }],
 };
+/** The D9 as `unarmedVehicle` reads it: a ground vehicle with no weapon. */
+const D9: UnitTypeJson = {
+  id: 'rc_d9',
+  role: 'engineer',
+  hull: { hp: 900, armor: { front: 40, side: 30, rear: 20 } },
+  mobility: { speed_tiles_s: 0.6, wheeled: true },
+  sensors: { optics: 1, sight_tiles: 4, signature: 0.6 },
+};
 const HULK: UnitTypeJson = {
   id: 'rc_hulk',
   role: 'mbt',
@@ -166,5 +174,23 @@ describe('GH-3436: an attack click on a jet that is being rearmed', () => {
     w.run(1);
     expect([w.sim.state.airState[w.jet], w.sim.emptyFor(w.jet, w.hulk)]).toEqual([AIR_LANDING, true]);
     expect(w.click([w.jet]).intents).toEqual([]);
+  });
+
+  // With GH-3451: one click, one selection, both exceptions. Only the team is named. The jet with bombs alone would be
+  // halted, the one with a gun walked at the enemy; the D9 would be attack-moved in both. Mutations: either of
+  // `rearming` and `unarmedVehicle` taken out of `simIntentWorld`.
+  it.each([
+    ['bombs alone', JET],
+    ['a gun that cannot hurt it', GUN_JET],
+  ])('names neither a D9 nor a rearming jet with %s, and the team still fires', (_, type) => {
+    const w = world(type);
+    const d9 = w.sim.spawn(w.sim.addUnitType(D9), 0, fx.from(16.5), fx.from(36.5));
+    const team = w.sim.spawn(w.sim.addUnitType(TEAM), 0, fx.from(16.5), fx.from(30.5));
+    w.rearming();
+    w.move(40.5, 8.5);
+    w.run(2);
+    const res = w.click([d9, w.jet, team]);
+    expect(res.intents).toEqual([{ kind: 'attack', ids: [team], target: w.hulk }]);
+    w.flewTo(40.5, 8.5);
   });
 });
