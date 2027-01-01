@@ -19,10 +19,15 @@ import { trackOpenDialog } from './confirm';
 import { feedbackForm, type FeedbackFormDeps } from './feedback-form';
 import { focusTrap } from './focus-trap';
 import { panel } from './panel';
+import { communityLink } from './community-link';
 
-export type FeedbackDialogDeps = Omit<FeedbackFormDeps, 'source' | 'onBack' | 'onCancel' | 'picture' | 'replay' | 'where'>;
+export type FeedbackDialogDeps = Omit<FeedbackFormDeps, 'source' | 'onBack' | 'onCancel' | 'picture' | 'replay' | 'where'> & {
+  /** The community invite, for a test (GH-2720). Absent, the shipped `COMMUNITY_URL`; empty, no link. */
+  communityUrl?: string;
+};
 
-export function feedbackDialog(host: HTMLElement, deps: FeedbackDialogDeps): { close: Disposer } {
+export function feedbackDialog(host: HTMLElement, dialogDeps: FeedbackDialogDeps): { close: Disposer } {
+  const { communityUrl, ...deps } = dialogDeps;
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const scrim = document.createElement('div');
   scrim.className = 'rl-confirm rl-feedback-dialog';
@@ -47,6 +52,9 @@ export function feedbackDialog(host: HTMLElement, deps: FeedbackDialogDeps): { c
   const release = trackOpenDialog(close);
 
   const form = feedbackForm(p.body, { ...deps, source: 'menu', onBack: close, onCancel: close });
+  // The community invite under the form (GH-2720): drawn only once the lead has supplied one.
+  const community = communityLink(communityUrl);
+  if (community !== null) p.body.appendChild(community);
 
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') close();
