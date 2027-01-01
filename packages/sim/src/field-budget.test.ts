@@ -687,15 +687,30 @@ describe('a vehicle mask split mid-queue', () => {
 });
 
 describe('the queue in hash() and in a snapshot', () => {
-  // Mutation: delete the queue's block from hash(). The two worlds below hash alike while their queues differ.
-  it('a queued entry is folded into hash() while the queue is non-empty', () => {
-    const a = fieldBudgetWorld();
-    const b = fieldBudgetWorld();
-    run(a, FIELD_BUDGET_ORDER_TICK + 1);
-    run(b, FIELD_BUDGET_ORDER_TICK + 1);
+  // Mutations: leave the tile, the domain or the anchor out of hash()'s queue block: its own row is red. Delete the block: all six are. The
+  // unit's id and the list's length are held by `LONE_ORDER_WORLD_PIN` alone: leaving either out changes no answer here.
+  const same = (): FieldBudgetWorld => {
+    const w = fieldBudgetWorld();
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
+    return w;
+  };
+  it.each<[string, (it: Record<string, unknown>, q: number[]) => void]>([
+    ['the slot tile', (it, q) => { (it.fpTile as Int32Array)[q[5]] += 1; }],
+    ['the domain', (it, q) => { (it.fpDomain as Uint8Array)[q[5]] ^= 1; }],
+    ['the anchor: another field', (it, q) => { (it.fpAnchor as Int32Array)[q[5]] += 1; }],
+    ['the anchor: none, as an order of one unit has', (it, q) => { (it.fpAnchor as Int32Array)[q[5]] = -1; }],
+    ['the order of the list: its first two change places', (it, q) => {
+      const next = it.fpNext as Int32Array;
+      (it.fpFirst as Int32Array)[0] = q[1];
+      next[q[0]] = next[q[1]];
+      next[q[1]] = q[0];
+    }],
+    ['the length of the list: its last entry missing', (it) => { (it.fpCount as Int32Array)[0] -= 1; }],
+  ])('a waiting unit is folded into hash(): %s', (_what, edit) => {
+    const a = same();
+    const b = same();
     expect(b.sim.hash()).toBe(a.sim.hash());
-    const id = queue(b.sim)[0];
-    (internals(b.sim).fpTile as Int32Array)[id] += 1;
+    edit(internals(b.sim), queue(b.sim));
     expect(b.sim.hash()).not.toBe(a.sim.hash());
   });
 

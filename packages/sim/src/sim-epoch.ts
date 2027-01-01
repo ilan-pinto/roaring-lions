@@ -293,6 +293,9 @@
 // Epoch 13, fingerprint 3476033720: a unit built at a camp takes the exit if nobody stands there, else the nearest clear place beside it (GH-3294), where every build used to appear on the one exit tile. Missions with a camp play differently. No golden pin, snapshot row, tuning export or content file moved, so the fingerprint is unmoved; epoch 13 has not been released, so the epoch stays.
 // Epoch 13, fingerprint 466367768: a unit that stops on its way drops the tile it was going to, so the next unit sent there no longer stops far behind it as if behind the head of a queue (GH-3451). REPAIR_WORLD_PIN moves 3211165037 -> 4033117549: the stuck vehicle its crew puts right has its goal where it stands. No snapshot row, tuning export or content file moved; epoch 13 has not been released, so the epoch stays.
 // Epoch 13, fingerprint 466367768: squads leaving a vehicle, an aircraft on the ground or a building each take the spot they used to take if nobody stands there, else the nearest clear place beside it (GH-3295), by the rule GH-3294 uses at a camp. Units coming up a tunnel still share one spot. No golden pin, snapshot row, tuning export or content file moved, so the fingerprint is unmoved; epoch 13 has not been released, so the epoch stays.
-export const SIM_EPOCH_RECORD = { epoch: 13, fingerprint: 466367768 } as const;
+// Epoch 13, fingerprint 3913832263: a side that has lost on the aircraft-only rule stays lost (GH-3316). Only an online match switches that rule on and no match crosses
+// builds, so no mission save or recording plays differently and the epoch stays 13. The fingerprint moves (466367768 -> 3913832263) for a new golden pin alone,
+// LONE_ORDER_WORLD_PIN 1426103233 (GH-3484's waiting lists, tests only). No old pin, snapshot row, tuning export or content file moved.
+export const SIM_EPOCH_RECORD = { epoch: 13, fingerprint: 3913832263 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

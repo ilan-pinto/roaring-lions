@@ -1,4 +1,5 @@
 import { fx } from './fixed';
+import { hashWord } from './hash';
 import { Sim, type UnitTypeJson } from './sim';
 
 // GH-2779: the field-build budget's world. It is the one world in which a group order asks for more slot fields than a tick may build,
@@ -94,4 +95,77 @@ export function fieldBudgetWorld(): FieldBudgetWorld {
     }
   };
   return { sim, ids, east, drive };
+}
+
+// GH-3484: `LONE_ORDER_WORLD_PIN`'s world (`determinism.test.ts`): many units, each with an order of its own in one tick, past their side's
+// half of the field-build budget. The world above, its units and its wall, with boulders east of the wall, so a truck searches other ground
+// than a man.
+//
+// - Tick 10: all 200 are sent one by one, each to a tile of its own. Each side builds 32, side 0 one more (the lone order that may pass the
+//   half), and the rest are queued with no anchor and STAND until their field is built.
+// - Tick 11: of those still standing, 20 are sent on together (a group order: they walk its anchor), 5 are sent on one by one, 5 are halted.
+// - Tick 300: all 200 are given a patrol, in three beats: 200 legs in one tick, spread the same way, and seated by the shared search.
+//
+// The hash is folded on EVERY tick a unit waits, and at the end. A pin read only at the end sees an empty queue, and so nothing of its fold.
+
+export const LONE_ORDER_WORLD_TICKS = 700;
+export const LONE_ORDER_TICK = 10;
+export const LONE_REORDER_TICK = 11;
+export const LONE_PATROL_TICK = 300;
+
+export function loneOrderWorld(): FieldBudgetWorld {
+  const w = fieldBudgetWorld();
+  const { sim, ids, east } = w;
+  // On the columns the trucks' ranks fall on, with a gap every fourth row.
+  for (let x = 34; x <= 46; x += 3) for (let y = 20; y < 44; y++) if (y % 4 !== 3) sim.setBoulder(x, y, true);
+  const move = (who: readonly number[], x: number, y: number): void => sim.queueCommand({ kind: 'move', ids: [...who], x: tileCentre(x), y: tileCentre(y) });
+  const eachTo = (who: readonly number[], col0: number, row0: number): void => who.forEach((id, k) => move([id], col0 + 2 * (k % 8), row0 + 2 * ((k - (k % 8)) / 8)));
+  const beat = (who: readonly number[], x: number, y: number, x2: number, y2: number): void =>
+    sim.queueCommand({ kind: 'setStance', ids: [...who], stance: 'patrol', waypoints: [[tileCentre(x), tileCentre(y)], [tileCentre(x2), tileCentre(y2)]] });
+  const drive = (t: number): void => {
+    if (t === LONE_ORDER_TICK) {
+      eachTo(ids, 47, 4);
+      eachTo(east, 2, 4);
+    }
+    if (t === LONE_REORDER_TICK) {
+      move(ids.slice(100, 120), 70, 31);
+      eachTo(ids.slice(120, 125), 80, 8);
+      sim.queueCommand({ kind: 'halt', ids: ids.slice(125, 130) });
+    }
+    if (t === LONE_PATROL_TICK) {
+      beat(ids.slice(0, 80), 20, 12, 24, 50);
+      beat(ids.slice(80), 46, 31, 20, 50);
+      beat(east, 40, 20, FIELD_BUDGET_W - 30, 50);
+    }
+  };
+  return { sim, ids, east, drive };
+}
+
+export interface LoneOrderRun {
+  /** Every tick's hash while a unit waited, folded in order, and the hash of the last tick. */
+  readonly hash: number;
+  /** [tick, units waiting] for each tick that ended with a unit waiting. */
+  readonly waited: readonly (readonly [number, number])[];
+  /** The most units that stood in one tick with an order and no field: entries with no anchor. */
+  readonly stood: number;
+}
+
+export function runLoneOrderWorld(): LoneOrderRun {
+  const w = loneOrderWorld();
+  const anchor = (w.sim as unknown as { fpAnchor: Int32Array }).fpAnchor;
+  const tile = (w.sim as unknown as { fpTile: Int32Array }).fpTile;
+  const waited: [number, number][] = [];
+  let h = 0;
+  let stood = 0;
+  for (let t = 0; t < LONE_ORDER_WORLD_TICKS; t++) {
+    w.drive(t);
+    w.sim.tick();
+    if (w.sim.deferredSlotFields === 0) continue;
+    waited.push([t, w.sim.deferredSlotFields]);
+    h = hashWord(h, w.sim.hash());
+    let n = 0;
+    for (let i = 0; i < tile.length; i++) if (tile[i] >= 0 && anchor[i] < 0) n++;
+    if (n > stood) stood = n;
+  }
+  return { hash: hashWord(h, w.sim.hash()), waited, stood };
 }
