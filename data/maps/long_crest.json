@@ -5,6 +5,13 @@
   "height": 96,
   "terrain": "highland",
   "grove": "olive",
+  "land": {
+    "cliffs": "blocks",
+    "outline": "strong",
+    "plants": "clumps",
+    "ground": "calm",
+    "trees": "olive"
+  },
   "markers": {
     "centre": [47, 47],
     "notch_0": [67, 27],
