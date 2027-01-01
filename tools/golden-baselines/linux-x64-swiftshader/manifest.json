@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "156f03f734a2ac128978dd4a0be9fbe21efa7a11",
-  "blessedAt": "2026-12-31T19:41:52.189Z",
-  "reason": "GH-3437: on High the shading no longer spreads across depth edges, so tank decks lose a dark stain and thin edges lose a row of dots. Taken on 156f03f73, with dev merged in and the ground left on the one-sided draw. Look approved by the lead on 31 December.",
+  "commit": "67a3a01002b198c1c4b0e941db818ef1962622ec",
+  "blessedAt": "2027-01-01T10:20:36.255Z",
+  "reason": "GH-3389: Qarn Hadid is drawn as limestone hills; the lead approved the look on 31 Dec 2026",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "02dd311e81d4a76d18f456fdfa07ff2e96ed117fd104dc93468f2a5a368c4c71"
+      "sha256": "4ec17fd3f549df561859cfcebf72c2c72a502762a04608d445814bb00a9cd672"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "443856be60ce694dafc77dba851366d525a3b0269c9e4340ce3c60d8d356fb29"
+      "sha256": "175ba1b04edc4eec8265a79effdc78f14158aee65ff1baedcbd86665f7ac1e49"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "667ac844810f9b9feb059910776675010bac939fc92b6e9653cf2c1b5350d3d4"
+      "sha256": "ce460f6e47b0901b72890ac1e7f361aa221ebcefa6d3c9ffa56dbafc84dd548e"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5e9ac87bd9df79d132fe42cdaf713788b7e8394a5933f611e8d543de26c43db8"
+      "sha256": "55aacce4ddb536327792205b5d44193142abe0f773adc7cb662b62a4a7b9d336"
     },
     "fog-floor": {
       "tick": 30,
