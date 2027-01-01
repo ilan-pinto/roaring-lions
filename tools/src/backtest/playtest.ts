@@ -2267,14 +2267,8 @@ const ledQH2 = run(
     for (let when = 110; when <= 290; when += 10)
       at(when, () => {
         if (!demoSent || rt.objectiveStatus('open_the_shoulder') !== 'active') return;
-        // GH-3293: one that stands at the gate with no charge going has stopped beside the Lavi parked there, a hair out of the wall's
-        // two-tile reach (the slot it is sent to, (15.5, 15.5), is exactly two tiles from the wall, and a squad with a body ends its walk
-        // where the hull begins). It is sent to the open tile under the wall, as a player who sees it standing idle would.
-        for (const d of demo) {
-          if (sim.state.alive[d] !== 1 || sim.state.moving[d] !== 0 || sim.state.demoTarget[d] >= 0) continue;
-          const atGate = Math.hypot(fx.toNumber(sim.state.posX[d]) - 15.5, fx.toNumber(sim.state.posY[d]) - 15.5) <= 2;
-          sim.queueCommand({ kind: 'move', ids: [d], ...(atGate ? M(15, 14) : M(14, 15)) });
-        }
+        for (const d of demo)
+          if (sim.state.alive[d] === 1 && sim.state.moving[d] === 0 && sim.state.demoTarget[d] < 0) sim.queueCommand({ kind: 'move', ids: [d], ...M(14, 15) });
       });
   },
   ledQH1,

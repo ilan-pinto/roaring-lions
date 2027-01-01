@@ -1048,7 +1048,7 @@ describe('colour-vision variants -- team.* follows the setting (Q9)', () => {
 
   it('turns attack and strike to the variant readable red under deuteranopia, and leaves them alone under tritanopia', () => {
     const deut = hexOf('team.hostile_text', 'deuteranopia');
-    expect(deut).toBe('#f2a15c');
+    expect(deut).toBe('#e57a2c');
     expect(hexOf('team.hostile_text', 'tritanopia')).toBe(hexOf('team.hostile_text'));
     const art = (variant: string, key: string, frame: number): string =>
       decodeSvgUri(winnerFor(sheet, variant, key, frame) ?? '');
@@ -1068,16 +1068,24 @@ describe('colour-vision variants -- team.* follows the setting (Q9)', () => {
   });
 
   it('merges variants whose markup is byte-identical into one selector list', () => {
-    // deuteranopia and protanopia share every team hex, so every rule that
-    // names one names the other in the same selector list -- one image, not
-    // two copies of it.
+    // GH-3326 gave deuteranopia its own warning yellow and its own enemy text colour; own and enemy it still shares with
+    // protanopia. So where the two draw the same image one selector list names both -- one image, not two copies of it -- and
+    // the cursors that draw either of those two colours have a rule each. Both lists are typed here.
     const lines = css.split('\n').filter((l) => l.includes('data-cvd'));
     expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) {
-      const deut = line.includes(":root[data-cvd='deuteranopia']");
-      const prot = line.includes(":root[data-cvd='protanopia']");
-      expect({ line: selectorOf(line), deut, prot }).toEqual({ line: selectorOf(line), deut: prot, prot: deut });
+    const named = (variant: string): ParsedSelector[] => sheet.filter((s) => s.cvd === variant);
+    const slot = (s: ParsedSelector): string => `${s.key}/${s.frame}`;
+    const apart = new Set<string>();
+    const shared = new Set<string>();
+    for (const d of named('deuteranopia')) {
+      const p = named('protanopia').find((s) => slot(s) === slot(d));
+      const same = p !== undefined && p.url === d.url;
+      (same ? shared : apart).add(d.key.split('-')[0]); // by family, as the tritanopia test above reads them (`charge-soft` is charge's)
+      if (same) expect({ slot: slot(d), oneList: p.order === d.order }).toEqual({ slot: slot(d), oneList: true });
     }
+    expect(shared).toEqual(new Set(['protected']));
+    // The offensive sights draw the text colour; the rest draw the warning (the same four tritanopia swaps).
+    expect(apart).toEqual(new Set(['advance', 'attack', 'barrage', 'formationAttack', 'strike', 'costly', 'charge', 'defuse', 'formationAmbush']));
     // and no variant emits a rule that draws what the default already draws
     for (const s of sheet.filter((x) => x.cvd !== null)) {
       const same = sheet.some((d) => d.cvd === null && d.key === s.key && d.frame === s.frame && d.url === s.url);
@@ -1522,7 +1530,11 @@ describe('the barrage and smoke-screen sights (S-F)', () => {
   it('follows the colour-vision setting where its main does: the barrage (team.hostile_text) yes, the screen no', () => {
     const cvd = (key: string): string[] => lines.filter((l) => l.includes(':root[data-cvd=') && l.includes(`canvas[data-cursor='${key}']`));
     expect(cvd('barrage').length).toBeGreaterThan(0);
-    expect(cvd('barrage').every((l) => l.includes(hexOf('team.hostile_text', 'deuteranopia').slice(1)))).toBe(true);
+    // GH-3326: the two red-green settings no longer share a text colour, so each rule draws its own setting's.
+    for (const l of cvd('barrage')) {
+      const variant = l.includes("[data-cvd='deuteranopia']") ? 'deuteranopia' : 'protanopia';
+      expect({ variant, drawn: l.includes(hexOf('team.hostile_text', variant).slice(1)) }).toEqual({ variant, drawn: true });
+    }
     expect(cvd('smokeScreen')).toEqual([]);
   });
 });

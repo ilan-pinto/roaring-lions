@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On High graphics, tank decks no longer show a jagged dark stain, and thin edges no longer show a row of dark dots."
+  ]
+}

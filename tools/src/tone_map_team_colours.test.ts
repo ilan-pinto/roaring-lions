@@ -7,8 +7,9 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ABOVE_ONE_LABEL, ACES_INPUT, ACES_OUTPUT, EXPOSURE, GATE_LABELS, GRADE_NAMES, READING_LEVELS, RING_GAIN, RRT, acesFilmic, isPlayersView, listed, reading, report,
-  summarise, withNumbers, type Row,
+  summarise, withNumbers, type Row, SCREEN_ROLES, SCREEN_STRENGTHS, screenFailures, screenReadings, screenSets,
 } from './tone_map_team_colours';
+import { paletteTeamColors, type ColorVisionVariant } from '@lions/data';
 import { LEVELS, TEAM_SETS, worstPair } from './grade_team_colours';
 
 describe('the ACES curve used (GH-3317)', () => {
@@ -101,10 +102,10 @@ describe('the reading', () => {
       (r) => r.set === 'deuteranopia' && r.vision === 'deuteranopia' && r.level === '1' && r.pair === 'hostile/neutral'
     );
     expect(headline).toHaveLength(1);
-    expect(headline[0].before).toBeCloseTo(33.57, 1);
-    expect(headline[0].after[0]).toBeCloseTo(28.9, 1);
-    expect(headline[0].after[1]).toBeCloseTo(23.63, 1);
-    expect(headline[0].after[2]).toBeCloseTo(26.38, 1);
+    expect(headline[0].before).toBeCloseTo(34.49, 1);
+    expect(headline[0].after[0]).toBeCloseTo(39.69, 1);
+    expect(headline[0].after[1]).toBeCloseTo(30.51, 1);
+    expect(headline[0].after[2]).toBeCloseTo(35.39, 1);
   });
 
   // Hand-made rows, so that every count is a different number. Only the dawn column (the second) moves.
@@ -123,5 +124,41 @@ describe('the reading', () => {
     const first = withNumbers('# Title\n\nVerdict.\n', report(rows));
     expect(first.startsWith('# Title\n\nVerdict.\n\n<!-- numbers: generated below -->')).toBe(true);
     expect(withNumbers(first, report(rows))).toBe(first);
+  });
+});
+
+// GH-3326: the gate. The grade gate next door never applies the tone mapper, so it passed a warning yellow that a deuteranope
+// could not tell from the enemy colour at dawn. LITERALS: the floor is 25, and today's yellow is typed, not read off the palette.
+describe('on screen, the four colours a player has to tell apart (GH-3326)', () => {
+  const civilian = (name: string): string => paletteTeamColors(name as ColorVisionVariant)[2];
+  const sets = TEAM_SETS.map((s, i) => screenSets(civilian(s.name))[i]);
+
+  it('reads every pair of own, enemy, civilian and warning, in every set, at three levels, by day and under each grade', () => {
+    expect(sets.map((s) => s.name)).toEqual(['default', 'deuteranopia', 'protanopia', 'tritanopia']);
+    for (const s of sets) expect(s.colors.civilian, s.name).toBe('#F2E8D5');
+    expect(SCREEN_ROLES).toEqual(['own', 'enemy', 'civilian', 'warning']);
+    expect(SCREEN_STRENGTHS).toEqual([1, 1.5]);
+    // 4 sets x 3 levels x 6 pairs x (day + dawn and dusk at two strengths)
+    expect(screenReadings(sets)).toHaveLength(4 * 3 * 6 * 5);
+  });
+
+  it('keeps them apart on screen: the floor of 25, or, for a shaded pair that starts under it, nine tenths of what it had', () => {
+    expect(screenFailures(sets)).toEqual([]);
+  });
+
+  it('REFUSES the yellow the deuteranopia set had (#F0E442): the enemy colour, at dawn, at both strengths', () => {
+    const before = sets.map((s) => (s.name === 'deuteranopia' ? { ...s, colors: { ...s.colors, warning: '#F0E442' } } : s));
+    expect(screenFailures(before).map((f) => f.split(' is ')[0])).toEqual([
+      'deuteranopia level 1 dawn@1: enemy/warning',
+      'deuteranopia level 1 dawn@1.5: enemy/warning',
+    ]);
+  });
+
+  it.each(['enemy', 'civilian'] as const)('REFUSES a warning colour identical to the %s colour, in every set, by day and under each grade', (role) => {
+    for (const s of sets) {
+      const same = { ...s, colors: { ...s.colors, warning: s.colors[role] } };
+      const refused = screenFailures([same]).map((f) => f.split(' is ')[0]);
+      for (const stage of ['day', 'dawn@1', 'dawn@1.5', 'dusk@1', 'dusk@1.5']) expect(refused).toContain(`${s.name} level 1 ${stage}: ${role}/warning`);
+    }
   });
 });
