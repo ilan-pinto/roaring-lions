@@ -269,32 +269,32 @@ export function withAoOccludersOnly<T>(
   const hidden: THREE.Object3D[] = [];
   const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
   const frozen: THREE.LightShadow[] = [];
-  scene.traverse((object) => {
-    const cutAo = (object.userData as { rlCutAo?: unknown }).rlCutAo !== undefined;
-    if (object.visible) {
-      const mesh = object as THREE.Mesh;
-      const mask = cutAo && cutAoFor !== undefined && mesh.isMesh && isOccluder(object) ? cutAoFor(mesh) : undefined;
-      if (mask !== undefined) {
-        swapped.push([mesh, mesh.material]);
-        mesh.material = mask;
-      } else if (cutAo || !isOccluder(object)) {
-        object.visible = false;
-        hidden.push(object);
-      } else if (mesh.isMesh && twoSidedFor !== undefined) {
-        const stand = twoSidedFor(mesh);
-        if (stand !== undefined) {
+  try {
+    scene.traverse((object) => {
+      const cutAo = (object.userData as { rlCutAo?: unknown }).rlCutAo !== undefined;
+      if (object.visible) {
+        const mesh = object as THREE.Mesh;
+        const mask = cutAo && cutAoFor !== undefined && mesh.isMesh && isOccluder(object) ? cutAoFor(mesh) : undefined;
+        if (mask !== undefined) {
           swapped.push([mesh, mesh.material]);
-          mesh.material = stand;
+          mesh.material = mask;
+        } else if (cutAo || !isOccluder(object)) {
+          object.visible = false;
+          hidden.push(object);
+        } else if (mesh.isMesh && twoSidedFor !== undefined) {
+          const stand = twoSidedFor(mesh);
+          if (stand !== undefined) {
+            swapped.push([mesh, mesh.material]);
+            mesh.material = stand;
+          }
         }
       }
-    }
-    const shadow = (object as { shadow?: THREE.LightShadow }).shadow;
-    if (shadow !== undefined && shadow.autoUpdate) {
-      shadow.autoUpdate = false;
-      frozen.push(shadow);
-    }
-  });
-  try {
+      const shadow = (object as { shadow?: THREE.LightShadow }).shadow;
+      if (shadow !== undefined && shadow.autoUpdate) {
+        shadow.autoUpdate = false;
+        frozen.push(shadow);
+      }
+    });
     return draw();
   } finally {
     for (const object of hidden) object.visible = true;
