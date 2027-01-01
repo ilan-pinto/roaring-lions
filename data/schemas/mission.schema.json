@@ -1046,6 +1046,7 @@
           "enum": [
             "shai",
             "idit",
+            "gal",
             "net",
             "enemy"
           ]

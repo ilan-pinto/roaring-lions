@@ -17,6 +17,7 @@
       "text": "The road into the basin is still shut, and everything this brigade does after this town is on the other side of it."
     }
   },
+  "aftermath": "The road was open. That night the battalion harboured at the mouth of the basin he watched from, and Shai went back to brigade for orders, with Gal Sela to run the link. They were still there when the net began to go quiet.",
   "briefing": "A second anti-tank ditch crosses the fields before the village, with a way round each end: west under the terraced knoll, east through the thorn grove. Five people are still in the village, and the clinic yard they walk to is protected. Take the knoll with infantry first and the armour walks in behind you; take it second and the armour walks in under a missile. Kill the relay crew on the knoll, take the village and hold it, and walk the people to the clinic yard. Heavy ordnance into the clinic yard is billed by the round, and it is where the people are standing.",
   "briefing_sections": [
     {"id": "situation", "text": "A second anti-tank ditch crosses the fields before the village, with a way round each end: west under the terraced knoll, east through the thorn grove. Five people are still in the village, and the clinic yard they walk to is protected."},
