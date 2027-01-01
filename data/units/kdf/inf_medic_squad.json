@@ -29,6 +29,7 @@
     "wounds": { "wound_chance": 0.6, "bleed_s": 60, "type": "wounded_kdf" }
   },
   "mobility": {
+    "footprint": { "half_length_tiles": 0.45, "half_width_tiles": 0.45 },
     "speed_tiles_s": 0.95
   },
   "sensors": {

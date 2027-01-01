@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FIELD_WORKS_LOGISTICS, fieldWorksRequest, fieldWorksRoom, FLAG_SETUP_CAP_MINUTES, FLAG_SETUP_MAPS, flagSetupFor, flagSetupRoom, matchCapMinutesOf, matchCapTicksOf, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, endOfSeat, matchCapMinutes, matchCapTicks, maxLogCmdChars, sidesOfFactions, sidesOfMatchup, FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, factionsOfMatchup, isFactionPair, matchupAllowed, matchupField, validateConfig, fnv1a32, isSnapshotTick, snapshotEvery, versusMapAllowed, winModeAllowed, winModeOpen, winModeRequest, winModesOffered, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, type MatchConfig } from './config';
+import { FIELD_WORKS_LOGISTICS, fieldWorksRequest, fieldWorksRoom, FLAG_SETUP_CAP_MINUTES, FLAG_SETUP_MAPS, flagSetupFor, flagSetupRoom, matchCapMinutesOf, matchCapTicksOf, missileStockRoom, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, endOfSeat, matchCapMinutes, matchCapTicks, maxLogCmdChars, sidesOfFactions, sidesOfMatchup, FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, factionsOfMatchup, isFactionPair, matchupAllowed, matchupField, validateConfig, fnv1a32, isSnapshotTick, snapshotEvery, versusMapAllowed, winModeAllowed, winModeOpen, winModeRequest, winModesOffered, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, type MatchConfig } from './config';
 
 export const CONFIG: MatchConfig = {
   matchId: 'm1', code: 'ABCDEF', seed: 20260727, map: 'beit_sahwan_outskirts', mode: 'sandbox',
@@ -101,6 +101,55 @@ describe('validateConfig', () => {
     expect(validateConfig(withSeat0({ unlocks: Array.from({ length: 16 }, (_, i) => `u${i}`) }))).not.toBeNull();
     // With none, the offline config is the one it always was (and so is every room's).
     expect(validateConfig(withSeat0({ unlocks: [] }))).not.toBeNull();
+  });
+  it('GH-3349 (the room guard): `swaps` ride only on a KDF seat of an OFFLINE match against a bot that has no camp', () => {
+    // An offline KDF-v-KDF match to annihilation, the human on seat 0, the computer making one of the same swaps. Literals throughout.
+    const MIRROR = {
+      ...CONFIG, matchId: 'OFFLINE', code: 'OFFLINE', mode: 'versus', map: 'tel_marum',
+      seats: [
+        { ...CONFIG.seats[0], side: 0, faction: 'kdf', swaps: ['mbt_lavi_camo', 'spg_long_range'] },
+        { ...CONFIG.seats[1], side: 1, faction: 'kdf', kind: 'bot', swaps: ['spg_long_range'] },
+      ],
+    };
+    expect(validateConfig(JSON.parse(JSON.stringify(MIRROR)))).toEqual(MIRROR);
+    const seats = (s0: Record<string, unknown>, s1: Record<string, unknown> = {}, top: Record<string, unknown> = {}) => ({ ...MIRROR, ...top, seats: [{ ...MIRROR.seats[0], ...s0 }, { ...MIRROR.seats[1], ...s1 }] });
+    const humanOnly = { swaps: undefined };
+    // The human alone (the computer's level left every partner at home), and every win mode: no camp in any of them.
+    expect(validateConfig(seats({}, humanOnly))).not.toBeNull();
+    for (const winMode of ['points', 'flag', 'camp']) expect(validateConfig(seats({}, {}, { winMode })), winMode).not.toBeNull();
+    // KDF against Sarim to a goal: the human KDF seat may, the Sarim computer may not.
+    expect(validateConfig(seats({}, { faction: 'sarim', swaps: undefined }, { winMode: 'camp' }))).not.toBeNull();
+    expect(validateConfig(seats({}, { faction: 'sarim' }, { winMode: 'camp' }))).toBeNull();
+    // A ROOM: any room code or match id is refused, on the human's seat alone as well.
+    expect(validateConfig(seats({}, {}, { code: 'ABCDEF' }))).toBeNull();
+    expect(validateConfig(seats({}, {}, { matchId: 'm1' }))).toBeNull();
+    expect(validateConfig(seats({}, humanOnly, { code: 'ABCDEF' }))).toBeNull();
+    expect(validateConfig(seats({}, humanOnly, { code: 'offline', matchId: 'offline' }))).toBeNull();
+    // A friend match on the offline code (two humans), and a sandbox: refused.
+    expect(validateConfig(seats({}, { kind: 'human', swaps: undefined }))).toBeNull();
+    // Two computers naming the same swap: no human seat, so nobody owns one.
+    expect(validateConfig(seats({ kind: 'bot', swaps: ['spg_long_range'] }, {}))).toBeNull();
+    expect(validateConfig(seats({}, humanOnly, { mode: 'sandbox' }))).toBeNull();
+    // A match WITH a camp (KDF against Sarim to annihilation): the camp menu is the way in there, never a swap.
+    expect(validateConfig(seats({}, { faction: 'sarim', swaps: undefined }))).toBeNull();
+    // A Sarim human: no Store special is Sarim's. And the KDF computer facing one makes no swap either.
+    expect(validateConfig(seats({ faction: 'sarim' }, humanOnly, { winMode: 'camp' }))).toBeNull();
+    expect(validateConfig(seats({ faction: 'sarim', swaps: undefined }, {}, { winMode: 'camp' }))).toBeNull();
+    // The computer names a special the human does not: it makes the same swaps and no others.
+    expect(validateConfig(seats({}, { swaps: ['spg_long_range', 'demo_tzav'] }))).toBeNull();
+    expect(validateConfig(seats({ swaps: undefined }, {}))).toBeNull();
+    // A works room is not an offline match's, and prices its own menu.
+    expect(validateConfig(seats({}, humanOnly, { fieldWorks: true }))).toBeNull();
+    // Bounded, and never empty: strings, no duplicate, no reserved name, at most 16; absent is the one spelling of "none".
+    for (const bad of [[], [1], [''], ['a', 'a'], ['__proto__'], 'spg_long_range', null, Array.from({ length: 17 }, (_, i) => `u${i}`)]) {
+      expect(validateConfig(seats({ swaps: bad }, humanOnly)), JSON.stringify(bad)).toBeNull();
+    }
+    expect(validateConfig(seats({ swaps: Array.from({ length: 16 }, (_, i) => `u${i}`) }, humanOnly))).not.toBeNull();
+    // With the field absent on both seats the config is the one it always was.
+    const plain = seats({ swaps: undefined }, humanOnly);
+    const parsed = validateConfig(JSON.parse(JSON.stringify(plain)));
+    expect(parsed).not.toBeNull();
+    expect(parsed?.seats.map((s) => 'swaps' in s)).toEqual([false, false]);
   });
 });
 
@@ -399,6 +448,23 @@ describe('capture the flag v2: flagSetup, FLAG_SETUP_MAPS and the cap twin (GH-9
     expect(validateConfig(flagRoom({ flagSetup: true, winMode: 'points' }))).toBeNull();
     expect(validateConfig({ ...CONFIG, flagSetup: true, winMode: 'flag' })).toBeNull();
     for (const bad of [1, 'true', false, null, {}, [true]]) expect(validateConfig(flagRoom({ flagSetup: bad })), String(bad)).toBeNull();
+  });
+});
+
+describe('GH-3283: the missile stock travels in the config', () => {
+  const versus = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    ...CONFIG, mode: 'versus', map: 'tel_marum', seats: [{ ...CONFIG.seats[0], side: 0 }, { ...CONFIG.seats[1], side: 1 }], ...extra,
+  });
+  it('absent is missiles without limit; strictly true plays the stock, and survives the wire', () => {
+    expect(missileStockRoom(validateConfig(versus()) as MatchConfig)).toBe(false);
+    const on = versus({ missileStock: true });
+    expect(validateConfig(JSON.parse(JSON.stringify(on)))).toEqual(on);
+    expect(missileStockRoom(validateConfig(on) as MatchConfig)).toBe(true);
+  });
+  it('refused with any other value, and in a sandbox room', () => {
+    for (const v of [false, 1, 'true', null]) expect(validateConfig(versus({ missileStock: v })), String(v)).toBeNull();
+    expect(validateConfig(CONFIG)).not.toBeNull();
+    expect(validateConfig({ ...CONFIG, missileStock: true })).toBeNull();
   });
 });
 

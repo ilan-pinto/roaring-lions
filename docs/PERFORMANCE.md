@@ -59,8 +59,8 @@ So the synced frame on `high` crosses 16.7 ms between 65 and 146 living in this 
 ### The CI gate: the 300-unit draw-call census
 
 `pnpm perf:census` runs in CI's `memory` job, on SwiftShader. It is the same bench in census mode at `high`: two pages, `tools/src/perf/draw-census.ts`. It reads `perUnit = (calls at the 300 checkpoint - calls in the empty scene) / living` and fails in five cases:
-- with exit 1, when `perUnit` falls outside `3.434 +-5%` (still a PARKED-FORCE figure: the frame is tick 135 and only 7 of 147 hulls have moved, so it under-reads the saving for a force on the move), either way, or the empty scene exceeds 145 calls;
-- with exit 1, when the SHADOW pass alone falls outside `0.775 +-2%` a living unit (either way), or the empty scene's shadow pass exceeds 35 calls. The shadow pass is counted by wrapping `shadowMap.render` for the census frames (`readCensus`, `three-units.ts`): the calls it adds are the counter's difference across it. 1,031 of the 3,428 calls at 267 living are the sun's depth pass (31 in the empty scene), read identically on two SwiftShader pages, 2026-11-20. This closes the blind spot of the total alone, where calls moved between the colour and shadow passes, or a shadow-only change under 5% of the total, passed unseen;
+- with exit 1, when `perUnit` falls outside `3.344 +-5%` (3.434 before GH-3293; still a PARKED-FORCE figure: the frame is tick 135 and only 7 of 147 hulls have moved, so it under-reads the saving for a force on the move), either way, or the empty scene exceeds 145 calls;
+- with exit 1, when the SHADOW pass alone falls outside `0.755 +-2%` a living unit (0.775 before GH-3293) (either way), or the empty scene's shadow pass exceeds 35 calls. The shadow pass is counted by wrapping `shadowMap.render` for the census frames (`readCensus`, `three-units.ts`): the calls it adds are the counter's difference across it. 1,031 of the 3,428 calls at 267 living are the sun's depth pass (31 in the empty scene), read identically on two SwiftShader pages, 2026-11-20. This closes the blind spot of the total alone, where calls moved between the colour and shadow passes, or a shadow-only change under 5% of the total, passed unseen;
 - with exit 2, when the two pages disagree by a single call;
 - with exit 2, when a census frame moves more than 1%;
 - with exit 2, when fewer than 200 units are living, or on any page error. A GLB that fails to load draws a proxy box, and a proxy's count is not the shipped one.
@@ -81,6 +81,7 @@ Falsified 2026-11-19, each mutation one line, run through `pnpm perf:census` on 
     - **Unmutated, 17 Dec, SwiftShader (`ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0)...`), 1280x720 at DPR 1, `high`, two runs agreeing, exit 0:** `gear witness ... PASS, 124 gear instances drawn; 124 gear parts on 76 drawn moved hulls (124 on the 76 of them moving at the frame); apart: 0 with gear on the clone, 13 not drawn`. The parked verdict read as before: 1,048 calls at 267 living (3.434 a unit, shadow 0.775).
     - **Gear path off (`if (false && part.gear && gear !== undefined)` in `syncVehicleParts`), same conditions, exit 1:** `gear witness ... FAIL, the gear instances drawn are not the moved hulls' gear parts (0 != 124)`. The parked bands fail too on this tree (3.311 a unit, shadow 0.734 under 0.760, as the 15 Dec reading above found), but the witness does not lean on them: it reads the count the break zeroes, not a figure the break nudges, and its right-hand side (124 parts) is read from the parts table, which the mutation does not touch. The verdict's own mutations are in `moving-census.test.ts`'s literal reports.
 - **GH-2066 (role meshes merged by draw state), first pinned at 8.030 and 2.307:** exit 0, two pages agreeing (2,275 calls, the shadow pass 2.307; it was 12.348, 3,428 calls, before a team's role meshes were merged). Read on dev `07e585d` plus the GH-2066 branch, with PR 2142 (vehicle instancing) NOT merged: it will move this figure again and re-pins it. It is 8.030 and not the 7.772 of the first merge because a team is one mesh per DRAW STATE, not one mesh: a textured team's bake parts are DoubleSide and its ramp parts FrontSide, so it draws two.
+- **GH-3293 (31 Dec), re-pinned to 3.344, 0.755 and, zoomed out, 0.304:** 1,044 calls (shadow 237; 114 at zoom 0.5), 273 living, CI run 52923496897, SwiftShader, two pages agreeing to the call. The world moved, not the drawing: no render file or mesh differs from dev's. With bodies on foot 5 more casualties are still alive at tick 135, and a dead figure draws and casts at play zoom as a living one does, so the divisor rises and the calls stay.
 - **GH-2066 merged with dev's GH-2099 (13 Dec), re-pinned to 3.434 and 0.775:** 1,048 calls at the 300 checkpoint (empty scene 131), the shadow pass 238 (empty 31), 267 living, CI run 49153139901, SwiftShader, two pages agreeing to the call. The role-mesh merge and the instanced vehicle parts each took their own share (3,428 to 2,275 and 3,428 to 2,164 alone). `draw-census.test.ts` holds the shipped pin against that reading as literals, and refuses dev's own reading (2,164 and 610) as the merge undone.
 - **Merge undone** (GH-2066, `mesh-unit.ts`, `ROLE_MERGE_ENABLED` set to `false`): under today's pins (3.434 and 0.775) the merge undone is dev's own reading, 2,164 calls and 610 shadow (7.614 and 2.169 a unit), OVER the ceilings of 3.606 and 0.791; `draw-census.test.ts` holds that against the shipped pin. Before dev's vehicle instancing (2026-12-08, pinned at 8.030) the same mutation read 3,391 calls, 12.210 a unit, OVER that pin's ceiling, exit 1, and the shadow pass 3.700 a unit, OVER too.
 - **Wreck twins drawn** (`mesh-vehicle.ts`, the `death_root` `visible = false` set to `true`): 4,880 calls, 17.787 a unit, OVER, exit 1.
@@ -374,6 +375,12 @@ npx tsx tools/src/perf/three-units.ts
 - **40 timed ticks, 180 timed render frames per checkpoint**, after 5 tick /
   10 frame warmup respectively — unchanged from the harness's existing
   constants, not tuned for this doc.
+- **Time in short blocks, with the GPU clock beside the frames (GH-3155).** On an M3 Pro a headless loop that waits for the GPU after
+  every frame can lose three quarters of its clock after about 20 s, in one run and not in the next, and gets it back slowly. Keep a run under 15 s, alternate the arms, and
+  drop any block whose clock moved. The reader and the runs: `docs/notes/gh3155-gpu-clock/`.
+- **One `frame()` per animation frame on the node renderer.** On WebGPU and on its WebGL2 fallback, a second `frame()` in the same
+  animation frame does not draw the scene (21 render passes, then 1). Count the passes, and stop the run if a frame has fewer. The old
+  renderer draws every call.
 
 ---
 
@@ -892,10 +899,9 @@ recommendation either way.
   pattern (the same one the renderer curve uses, for comparability), not
   a real mission — the largest authored mission (65 units) is nowhere near
   either curve's tested range, so nothing here has been cross-checked
-  against real mission content at scale. `drawTrail` — CLAUDE.md's fourth
-  named debt, "O(width × height × routes) at 5 Hz" — is a render-side cost
-  and out of this section's ownership (`packages/render/`, not
-  `packages/sim/`); not measured here at all.
+  against real mission content at scale. `drawTrail`, the fourth named debt
+  ("O(width × height × routes) at 5 Hz"), is a render-side cost: measured and
+  removed on 28 Dec 2026, see "The tunnel spoil marks" (GH-3329).
 - **Not wired into CI or `pnpm test`** either, same as the harness above —
   a manual `npx tsx` command.
 
@@ -2594,6 +2600,180 @@ main 104.5415), register dY 2.2% / dS 0.2% against the mission frame
   above holds for the menu and board, and for missions only to within
   that.
 
+### Half-size vehicle pictures in missions (GH-3179, 25 Dec 2026)
+
+Vehicles ordered from the store could take a mission past the 1,015 MiB ceiling. The lead ruled half size. `pnpm encode:meshes` writes
+`assets/meshes-half/vehicles/` (colour and normal halved each way, everything else the same bytes; foot teams and civilians followed on 26 Dec, below); a mission loads that set, the menu scene and the Garage
+keep the full one. Readings: graphics ledger, MiB, production build, ANGLE/Metal on an M3 Pro, 1400x900 @1x, `high`, 0 page errors; "full" is the same
+build with the full files answered in place of the half ones. Orders are the dearest vehicle types the mission's logistics pay for by the minute.
+
+| Mission | 7 min full | 7 min half | 14 min full | 14 min half |
+|---|---|---|---|---|
+| `mina_sahil_1_buildup` | 1,195 | 913 | 1,314 | 948 |
+| `beit_sahwan_3_clearance` | 1,158 | 868 | 1,237 | 893 |
+| `mina_sahil_3_clearance` | 1,144 | 886 | 1,223 | 911 |
+| `khan_rafid_2_foothold` | 1,104 | 854 | 1,213 | 885 |
+| `jurf_nadi_4_subterranean` | 1,099 | 857 | 1,193 | 885 |
+| `umm_zeitoun_4_clearance` | 1,113 | 863 | 1,192 | 888 |
+| `deir_amun_2_foothold` | 1,071 | 820 | 1,180 | 852 |
+| `khan_rafid_3_clearance` | 1,092 | 868 | 1,154 | 888 |
+| `wadi_halam_5_depot` | 1,070 | 814 | 1,143 | 839 |
+| `qarn_hadid_3_clearance` | 1,067 | 881 | 1,130 | 896 |
+
+- With vehicles and infantry ordered within the same money, minute 14: `mina_sahil_1` 1,292.5 -> 1,010.5, `mina_sahil_3` 1,194.7 -> 966.7. `mina_sahil_1`
+  with no orders: 980 -> 848. The nearest to the ceiling is the mixed one, 4.5 MiB under.
+- **The gate reads the mixed case too** (`mixed`, `MIXED_ORDERS_READING` in `memory-args.ts`): `mina_sahil_1` with six vehicles and six foot
+  teams ordered. On Metal the gate read 1,009.9 MiB with half-size vehicles, 5.1 under the 1,015 ceiling, and 1,049.0 with the infantry art that was
+  finished and not yet landed (GH-3164's Recon model 23.4 of it, GH-2998's two wounded files 12.7). Since foot pictures were
+  halved too (next section) the gate's `mixed` set is another one.
+- Load time (to every vehicle model ready, one Deploy click, 5 counted runs each, full and half alternating, taken with no other session running
+  anything). The vehicle files of both sides are answered from disk by the test driver, so this times handing the file to the page, decoding and
+  upload, **not a download**; the rest comes from a local server. Medians: fresh account 2,802 ms full / 2,606 half (ranges 2,536-2,987 and
+  2,246-2,802; half faster in 3 of 5 pairs, so no clear difference); nine types owned 2,956 / 2,478 ms (2,654-3,210 and 2,368-2,703; half faster
+  in 5 of 5). Load average 3.9-5.6 over the counted runs, rising with the runs. How the 0.48 s splits between hand-over, decoding and upload was not
+  measured. A first set, not used because another session's probes ran during part of it, read half slower: 2,710 / 2,864 and 2,723 / 2,924 ms.
+- Bytes fetched by one mission: 61.9 -> 56.1 MiB fresh, 78.8 -> 66.9 MiB with the nine owned (uncompressed). A type also seen large (the menu's two, or one
+  opened in the Garage) is fetched in both sizes.
+- The CI gate reads `ORDERS_READING` (`memory-args.ts`): `mina_sahil_1_buildup` with an account owning the nine, against the mission ceiling, and fails if
+  the mission fetches any full-size vehicle file. Red with full pictures, 1,313.5; green with half, 947.5. The desktop tab walk does not run it.
+
+### Half-size soldiers' and civilians' pictures too (GH-3179, 26 Dec 2026)
+
+The lead: "Yes, smaller ones". Every foot team, civilian and wounded figure loads its half-size copy in a mission, by the same mechanism as the
+vehicles (`assets/meshes-half/`, the same filter); the Garage, the menu scene, the cards and the plates keep the full files. Readings: graphics
+ledger, MiB, production build, ANGLE/Metal on an M3 Pro, 1400x900 @1x, `high`, 100 ticks and the late script, no page errors. **Before** is the same
+build with the full foot, civilian and wounded files answered in place of the half ones (vehicles half in both), and it reproduces the gate's recorded
+947.5 and 1,010.9 MiB. **Art base:** this tree has no wounded pictures yet and the older Recon model; with that art the six-and-six mixed set read
+829.0 after and 1,049.1 before (25 Dec, not read again).
+
+Dearest orders, vehicles and foot together, per mission: the set of most graphics memory that the logistics and one production line pay for by
+minute 7 (`target_minutes`) and by the time limit, chosen under the half sizes from per-type readings and then read. The same set is ordered before
+and after, so `before` is not always the dearest set of the old build (`mina_sahil_1`'s was 1,010.9).
+
+| Mission | 7 min before | 7 min after | 14 min before | 14 min after |
+|---|---|---|---|---|
+| `mina_sahil_1_buildup` | 948.1 | 780.5 | 990.1 | 821.7 |
+| `mina_sahil_3_clearance` | 928.8 | 760.8 | 953.0 | 793.0 |
+| `qarn_hadid_3_clearance` | 902.9 | 766.9 | 935.1 | 783.1 |
+| `beit_sahwan_3_clearance` | 903.2 | 751.2 | 915.2 | 779.2 |
+| `umm_zeitoun_4_clearance` | 897.3 | 745.3 | 909.3 | 773.3 |
+| `qarn_hadid_2_foothold` | 838.4 | 726.4 | 894.3 | 758.3 |
+| `khan_rafid_3_clearance` | 911.1 | 742.9 | 942.5 | 758.2 |
+| `khan_rafid_2_foothold` | 889.7 | 721.7 | 925.3 | 757.3 |
+| `wadi_halam_5_depot` | 836.5 | 720.5 | 861.7 | 745.7 |
+| `jurf_nadi_4_subterranean` | 865.2 | 717.2 | 884.8 | 744.8 |
+| `deir_amun_2_foothold` | 837.2 | 681.2 | 877.8 | 714.1 |
+
+- **The highest is 821.7 MiB, 193 under the 1,015 ceiling** (`mina_sahil_1`, 14 min). The set is mostly vehicles now: `aa_remetz`, `air_medevac_heli`,
+  `attack_drone`, `heli_peten_gunship`, `heli_yanshuf`, `recon_drone`, `scout_shachaf`, `spg_cluster`, `spg_long_range`, `ugv_recon_dog`,
+  `yahalom_squad`.
+- **The CI gate reads that set** as `MIXED_ORDERS_READING`, beside the vehicles-only `ORDERS_READING` (811.5). The old mixed set, six vehicles and
+  six foot teams, read 810.5 (1,010.9 with full foot pictures). The ceiling is still 1,015. On this tree's art a build without the foot saving
+  still reads under it on either set (990.1 and 1,010.9), so what fails that build is the fetch check: any full-size unit file fetched by an ordered
+  mission.
+- Per type, MiB before -> after: `mortar_team` 31.3 -> 15.3, `yahalom_squad` 27.6 -> 11.6, `demo_squad` 27.6 -> 11.6, `ugv_recon_dog` 22.4 -> 6.4,
+  `inf_grenadier` 17.7 -> 5.7, `at_nlos_team` 13.9 -> 5.9, `sniper_team` 12.3 -> 4.3, `breach_team` 12.2 -> 4.2, `inf_medic_squad` 7.4 -> 3.4,
+  `recon_zikit` 7.0 -> 3.0.
+- **Download.** A mission fetches 0.2-1.0 MiB less of models. The repository and the published package grow by 26.8 MiB (31 files, 15.4 MiB packed
+  in git). A type also seen large is fetched in both sizes: coming through the menu scene, which shows the Rifle Squad from the full file, a player
+  downloads about 1-1.8 MiB more than before.
+
+Every mission with no orders, late reading, MiB (64-148 saved each):
+
+| Mission | before | after |
+|---|---|---|
+| `qarn_hadid_3_clearance` | 855.4 | 735.4 |
+| `mina_sahil_1_buildup` | 847.8 | 711.8 |
+| `mina_sahil_3_clearance` | 845.6 | 717.6 |
+| `khan_rafid_3_clearance` | 843.5 | 707.8 |
+| `beit_sahwan_3_clearance` | 823.6 | 703.6 |
+| `jurf_nadi_4_subterranean` | 819.3 | 679.3 |
+| `umm_zeitoun_4_clearance` | 817.7 | 697.7 |
+| `khan_rafid_2_foothold` | 807.1 | 671.1 |
+| `wadi_halam_5_depot` | 780.9 | 680.9 |
+| `deir_amun_2_foothold` | 774.2 | 633.9 |
+| `qarn_hadid_2_foothold` | 765.6 | 669.6 |
+| `khan_rafid_1_recon` | 764.4 | 680.4 |
+| `bir_tarsha_4_clearance` | 761.7 | 633.7 |
+| `mina_sahil_2_clearance` | 752.4 | 628.2 |
+| `khan_rafid_4_clearance` | 749.3 | 613.3 |
+| `beit_sahwan_2_foothold` | 728.1 | 600.1 |
+| `bir_tarsha_2_foothold` | 719.7 | 607.7 |
+| `beit_sahwan_1_recon` | 709.0 | 609.0 |
+| `beit_sahwan_breach` | 705.5 | 609.5 |
+| `qasr_liwan_5_subterranean` | 705.3 | 601.3 |
+| `qarn_hadid_1_recon` | 685.9 | 605.9 |
+| `qasr_liwan_2_foothold` | 685.1 | 569.1 |
+| `wadi_halam_4_village` | 684.1 | 600.1 |
+| `qasr_liwan_3_buildup` | 681.8 | 565.8 |
+| `umm_zeitoun_3_clearance` | 680.0 | 576.0 |
+| `ein_qasab_3_buildup` | 676.7 | 552.7 |
+| `wadi_halam_1_fords` | 668.5 | 588.5 |
+| `qasr_liwan_4_clearance` | 667.7 | 567.7 |
+| `jurf_nadi_3_clearance` | 665.9 | 545.9 |
+| `beit_sahwan_4_subterranean` | 664.4 | 556.4 |
+| `jurf_nadi_2_foothold` | 655.1 | 507.1 |
+| `mina_sahil_4_clearance` | 643.2 | 547.2 |
+| `bir_tarsha_1_recon` | 628.1 | 532.1 |
+| `umm_zeitoun_1_recon` | 627.8 | 555.8 |
+| `bir_tarsha_3_clearance` | 626.3 | 542.3 |
+| `wadi_halam_2_laager` | 625.6 | 517.6 |
+| `deir_amun_3_subterranean` | 621.1 | 513.1 |
+| `deir_amun_1_recon` | 615.3 | 535.3 |
+| `umm_zeitoun_2_buildup` | 603.5 | 515.5 |
+| `ein_qasab_2_foothold` | 602.9 | 478.9 |
+| `tel_marum_3_clearance` | 600.6 | 504.6 |
+| `qasr_liwan_1_recon` | 598.9 | 502.9 |
+| `bir_tarsha_5_subterranean` | 567.8 | 471.8 |
+| `beit_sahwan_0_tutorial` | 558.7 | 494.7 |
+| `wadi_halam_3_counterraid` | 546.2 | 438.4 |
+| `ein_qasab_1_recon` | 488.2 | 388.2 |
+| `jurf_nadi_1_recon` | 480.9 | 400.9 |
+| `tel_marum_2_foothold` | 470.8 | 382.8 |
+| `tel_marum_1_recon` | 461.1 | 389.1 |
+
+### GH-3179 on dev after GH-3173 and GH-3180 (28 Dec 2026)
+
+The two sections above were read on GH-3173's branch. Brought onto dev, where the walk is driven over the DevTools protocol by default
+(`--inspector=off`) and Playwright only with `--inspector=on`, the ordered readings count a mission's full-size unit files from the page's own
+resource timing (a request listener needs the Network domain, which the default walk never enables). The control: the menu scene shows full-size
+units, so its own fetches must show (6 here). Two headless runs on ANGLE/Metal (the renderer string reads M5 Pro), 1400x900 @1x, `high`, production
+bundle, graphics ledger in MiB:
+
+| Reading | Missions load half pictures, `--inspector=off`, report run | Missions set to load FULL pictures, `--inspector=on --gate` |
+|---|---|---|
+| `late beit_sahwan_3_clearance` | 703.6 | 1,011.6 (PASS, 3.4 under) |
+| `orders mina_sahil_1_buildup` | 811.1 | 1,313.5 (FAIL) |
+| `mixed mina_sahil_1_buildup` | 821.7 | 1,335.6 (FAIL) |
+| Full-size unit files fetched by the two ordered missions | 0 and 0 | 29 and 31 (FAIL: 60) |
+
+- **The gate is red on a build without the saving** (exit 1), on the ledger of both ordered readings and on the fetch check. The first column is
+  the figures of 26 Dec (811.1 and 821.7).
+- **Not read:** the real build through `--inspector=on --gate` (the path a Mac is judged on), and anything on CI's renderer.
+- The full-pictures run also failed two process totals that the pictures setting does not reach: `board` 717.9 against 662 (read before any
+  mission) and `menu after khan_rafid_3_clearance` 1,974.9 against 1,743 (the kind GH-3174 records on a Mac). Neither limit was touched; neither
+  was read on dev the same day, so their cause is not established here.
+
+### GH-3446: the late reading on a mission that offers hesco (31 Dec 2026)
+
+The late reading only visited building types with one standing. A mission also loads the models of the field works it offers, and of those
+hesco is the one that carries pictures: with none on the map they never reached the card, and the walk stopped. It now raises one of each
+loaded type that stands nowhere, complete, on the open tile nearest the camera, and says which and where. A type it cannot raise stops the
+reading.
+
+Graphics ledger, MiB, production build, `--inspector=off`, headless ANGLE/Metal (the renderer string reads M5 Pro), 1400x900 @1x, `high`,
+100 ticks, commit `62b3932f0`, one run:
+
+| Mission | At the start | With everything seen |
+|---|---|---|
+| `tel_marum_2_foothold` | 322.7 | 417.0 |
+| `qarn_hadid_2_foothold` | 505.9 | 705.3 |
+
+- Eight missions offer hesco with none standing (`beit_sahwan_2`, `deir_amun_2`, `ein_qasab_2`, `jurf_nadi_2`, `khan_rafid_2`,
+  `qarn_hadid_2`, `tel_marum_2`, `wadi_halam_2`). Only the two above were read.
+- Not counted: the construction stages of the KDF works (no pictures, some geometry).
+- These are not comparable with the 26 Dec table above: dev's art and ground have changed since.
+
 ### What this does not measure
 
 - **A real player's process total.** Headless Chromium, one tab, no
@@ -3899,3 +4079,132 @@ warm-ups:
 The cost repair costs what a blocking stake's does, within 10%: no fallback to a full compute is needed, and a run of wire laid a tile at
 a time pays the per-tile figure above per stake, as B1's walls do. The movement term is one byte read and one `fx.mul` per
 foot unit per tick, and only once a costed barrier has stood (`footCostLive`); a world without one runs no new instruction.
+
+## The tunnel spoil marks (GH-3329, 28 Dec 2026)
+
+Five times a second the renderer rewrites the marks of disturbed earth over the tunnel routes a player has found
+(`writeTrailInstances`). It used to look at every tile of the map once per found route. It now walks a list of the tiles the routes run
+under, made once a battlefield. The marks, their strengths, their order and their count are the same.
+
+**Conditions.** Apple M5 Pro (18 cores), Node v26.13.1, CPU only (no browser, no GPU: the upload and the draw are not in it), a busy
+machine at load average 27 to 34, base 1676c8bc8. The old and the new code ran in turn, three times each, in the same four minutes. The script times the
+code it is committed with; "before" is the same worlds and the same loop over a copy of the base's `trail-mesh.ts`, which is not committed. Read
+the ratios, not the microseconds. `npx tsx src/perf/trail-redraw-cost.ts` in `tools/`: a real `Sim`, every route found and
+covered in fresh spoil, which is the most a redraw can have to write. "Units" is what the game asks: `Sim.sideSeesTile` with 40 units.
+"All seen" leaves that question out, so it is the walk and the writing alone. Median of 600 redraws, the middle one of the three runs:
+
+| Map | Routes | Tiles under a route | All seen: before | after | Units: before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| 48x48 | 4 | 95 | 119 us | 4 us | 144 us | 19 us |
+| 48x48 | 16 | 364 | 447 us | 9 us | 511 us | 69 us |
+| 96x96 | 4 | 191 | 697 us | 5 us | 778 us | 64 us |
+| 96x96 | 16 | 748 | 1,905 us | 20 us | 2,265 us | 296 us |
+
+Making the list costs about one old redraw (0.2 ms at 48x48 with 4 routes, 2.6 ms at 96x96 with 16), at the first redraw of a battlefield
+and again only if the sim is given another route. A battlefield whose routes are never found pays it too, once; it paid nothing before. What is left on a found route is the sight question, one a tile with spoil on it.
+
+**Not measured:** the frame in a browser, and the buffer upload, which still sends the whole map's worth of instances at each redraw.
+
+## The hill colouring at medium and low (GH-3333, 30 Dec 2026)
+
+The rock and hollow blending (GH-1226) had been timed on `high` only. This is `medium` and `low`. It is drawn only on the
+WebGPU path, which a mission cannot use today (`&gpu=` is read in the sandbox alone, and the legacy renderer has no blend), so
+it takes nothing from a mission now.
+
+| Target (GH-1226 design, sections 3.5 and 5) | Reading | Mark |
+|---|---|---|
+| Frame median, on minus off, at most +0.3 ms at `medium` | 12 views: 4 over (+0.36 to +0.60 ms, two of them by 0.06 ms), 8 inconclusive, none met. In 6 of the 12 every round was over. | **Not met** in 4 views; the size is rough, see below |
+| Frame median at `low`, at most +0.15 ms (over it, the design says `low` builds no stage) | 12 views, all inconclusive. In 6 of the 12 every round was over. | **Inconclusive** |
+| Frame p95, at most +0.5 ms | `medium`: 1 view met, 3 not, 8 inconclusive. `low`: 2 met, 3 not, 7 inconclusive. | **Not met** in 6 views |
+| Draw calls, passes, programs: +0 | +0 calls in every pass, +0 triangles, +0 programs, in all 24 views of all 3 rounds | **Met** |
+| Field preparation on 96x96, at most 20 ms | 22.2 to 26.7 ms over 20 boots of two maps | **Not met** |
+| Field preparation on 48x48, at most 5 ms | 10.6 to 12.7 ms over 10 boots | **Not met** |
+| Texture memory: +144 KiB (48x48), +576 KiB (96x96) | field +147,456 and +589,824 bytes, plus one 1x1 texture of 5 bytes, not identified | **Met** on bytes; 2 textures where the design says 1 |
+
+**Conditions.** Apple M3 Pro (12 cores, 36 GB), macOS 27.3.1, headless Chromium, ANGLE on Metal, backend `node-webgpu`
+(adapter "apple / metal-3"), Vite dev server, 1280x720 at DPR 2 (canvas 2560x1440), music off, one browser, sim at tick 0,
+base 6f887fff4. Load (1 minute) 1.2 to 4.3 while timing (each new set of pages waited for 4 or less) and 2.2 to 4.0 at the boots;
+other work on the Mac was asked to stop for the run. Memory is three's own byte count, not a reading from the GPU.
+
+**Method.** Frame times come from the perf harness's renderer and world (`tools/src/perf/webgpu-page.ts`) on the backend
+the game takes with `&gpu=webgpu`, not from the game's own page: arid base ground tones on every map, no
+environment light, the units held still. A view has no figures unless it says so. The blend's tones are the map's own theme, so `qarn_hadid` and `umm_zeitoun`
+(highland) have the red-soil joint step and `milh_flats_l` (arid) does not. "Off" is a boot with no blend tones, so the ground
+compiles without the stage; the `height-blend` debug layer is not used, because it sets the amount to 0 and leaves the shader
+running. Each map and preset had three live pages, booted in this order: off, on, a second off. Each view ran 8 blocks of 30
+frames a page, in rotating order; a frame is timed from its start to GPU idle, on a timer that steps in 0.1 ms. A round's
+reading is the median over blocks of on minus the mean of the two off pages. Three rounds. The rule was fixed before them:
+rounds spread (largest minus smallest) wider than the target is inconclusive, otherwise the median of the rounds is held to
+the target.
+
+**On is on and off is off.** Each page's ground record was read back (on: the baked field, amount 1, the preset's options;
+off: no record), a `medium` or `low` page had to draw no ambient occlusion, and for each map and preset in each round the on
+frame differed from off by 673,599 to 896,073 pixels while the second off differed by 0. Before the rounds, five bad inputs
+were run and each was refused: the off switch ignored ("the ground still has a record"), the field never baked, `high` built
+where `medium` was asked, `high` built where `low` was asked, and an off frame offered as the on frame.
+
+**Frame time, on minus off, in ms.** "Off2" is the second off page against the first: what the method reads when nothing differs.
+
+| Map | Preset | View | Rounds 1 / 2 / 3 | Median | Mark | Off2, rounds | p95 median (spread) | p95 mark |
+|---|---|---|---|---:|---|---|---:|---|
+| `qarn_hadid` | medium | z0.5 | +1.40 / +0.05 / +0.16 | +0.16 | inconclusive | +0.48 / +0.08 / -0.42 | -0.25 (2.25) | inconclusive |
+| `qarn_hadid` | medium | z1 | +0.66 / +1.00 / +0.91 | +0.91 | inconclusive | +0.53 / -0.15 / +0.02 | +0.95 (0.95) | inconclusive |
+| `qarn_hadid` | medium | z2.5 | +0.19 / +0.74 / +0.84 | +0.74 | inconclusive | +0.42 / -0.07 / -0.02 | +0.75 (0.80) | inconclusive |
+| `qarn_hadid` | medium | z0.5, 300 figures | +0.35 / +0.36 / +0.55 | +0.36 | not met | +0.45 / +0.33 / +0.15 | +0.90 (0.50) | not met |
+| `qarn_hadid` | low | z0.5 | +1.04 / -0.11 / +2.20 | +1.04 | inconclusive | +1.12 / +0.40 / -0.02 | +1.00 (3.50) | inconclusive |
+| `qarn_hadid` | low | z1 | +1.39 / -0.30 / +1.91 | +1.39 | inconclusive | +0.90 / +0.17 / +0.88 | +1.00 (1.55) | inconclusive |
+| `qarn_hadid` | low | z2.5 | +1.36 / +0.23 / +0.49 | +0.49 | inconclusive | +0.15 / -0.17 / +0.10 | +0.85 (1.80) | inconclusive |
+| `qarn_hadid` | low | z0.5, 300 figures | +0.18 / +0.24 / +0.87 | +0.24 | inconclusive | +0.53 / +0.15 / +0.55 | +1.05 (0.30) | not met |
+| `umm_zeitoun` | medium | z0.5 | +0.54 / -0.37 / +0.00 | +0.00 | inconclusive | +0.35 / +0.60 / -0.65 | -0.05 (1.75) | inconclusive |
+| `umm_zeitoun` | medium | z1 | +0.12 / +0.75 / -0.96 | +0.12 | inconclusive | +0.28 / +0.00 / -1.90 | +0.05 (1.00) | inconclusive |
+| `umm_zeitoun` | medium | z2.5 | +0.31 / +0.42 / +0.49 | +0.42 | not met | -0.02 / -0.05 / -0.03 | +0.40 (0.20) | met |
+| `umm_zeitoun` | medium | z0.5, 300 figures | +0.14 / +0.47 / +0.05 | +0.14 | inconclusive | +0.52 / +0.50 / +0.05 | +0.80 (0.40) | not met |
+| `umm_zeitoun` | low | z0.5 | +0.26 / -0.92 / +1.25 | +0.26 | inconclusive | -0.08 / -0.60 / +0.55 | +0.65 (4.05) | inconclusive |
+| `umm_zeitoun` | low | z1 | +1.50 / +1.31 / +1.26 | +1.31 | inconclusive | -0.87 / +0.70 / -0.82 | +0.80 (0.25) | not met |
+| `umm_zeitoun` | low | z2.5 | +0.46 / +0.83 / +0.59 | +0.59 | inconclusive | -0.08 / +0.32 / +0.40 | +0.50 (0.20) | met |
+| `umm_zeitoun` | low | z0.5, 300 figures | +0.54 / -0.18 / -0.06 | -0.06 | inconclusive | +0.30 / -0.10 / +0.28 | +0.50 (1.70) | inconclusive |
+| `milh_flats_l` | medium | z0.5 | -0.76 / -2.98 / -1.60 | -1.60 | inconclusive | -2.48 / -0.57 / +1.82 | -2.45 (5.15) | inconclusive |
+| `milh_flats_l` | medium | z1 | +0.59 / +0.83 / +0.60 | +0.60 | not met | -0.10 / -0.02 / +0.20 | +0.60 (0.55) | inconclusive |
+| `milh_flats_l` | medium | z2.5 | +2.19 / +2.82 / +0.75 | +2.19 | inconclusive | +0.17 / -0.05 / -0.05 | +1.15 (0.90) | inconclusive |
+| `milh_flats_l` | medium | z0.5, 300 figures | +0.56 / +0.36 / +0.34 | +0.36 | not met | +0.15 / -0.03 / +0.18 | +1.35 (0.50) | not met |
+| `milh_flats_l` | low | z0.5 | -2.06 / +1.69 / +2.84 | +1.69 | inconclusive | +1.53 / +2.62 / -0.15 | +2.95 (6.80) | inconclusive |
+| `milh_flats_l` | low | z1 | +0.14 / +0.45 / +0.31 | +0.31 | inconclusive | -0.25 / -0.32 / +0.30 | +0.35 (0.20) | met |
+| `milh_flats_l` | low | z2.5 | +0.82 / +1.56 / +1.61 | +1.56 | inconclusive | -0.65 / -0.35 / -0.80 | +2.10 (1.80) | inconclusive |
+| `milh_flats_l` | low | z0.5, 300 figures | +0.58 / +0.79 / +0.66 | +0.66 | inconclusive | +0.17 / +0.28 / -0.10 | +1.45 (0.00) | not met |
+
+**Why the frame readings are rough.** On several views the time of a frame sat in one of two states about twice apart (for
+example 9 and 18 ms, or 24 and 54 ms with 300 figures) and moved between them in the middle of a view. At 300 figures the
+change is regular: in all 18 readings the first off page went slow at its 5th block of 8 and the other two pages at their 6th,
+which points at the harness rather than at other load. The cause was not found, so none of these is a safe figure for what a
+frame takes. In 34 of the 72 readings the two off pages differ by more than 0.3 ms. `low` also reads higher than `medium`
+although it compiles less of the stage, which says the same: the median of the 36 round readings in the table is +0.63 ms at
+`low` against +0.45 ms at `medium` (their means, +0.71 against +0.36).
+
+Looked at afterwards, and not part of the marks: keeping only the blocks where the three pages' block medians were within 1.3
+times of each other, the median over those blocks of on minus the mean of the two off pages is +0.55 ms at `medium` (above 0
+in 82% of 245 blocks of 288) and +0.66 ms at `low` (80% of 248), against +0.10 ms for the second off page minus the first (above
+0 in 58% and 57%). So the blend does take time; this method cannot say how much to 0.3 ms.
+
+**Preparation.** The first bake of the field on a fresh page of the game itself (`?sandbox=<map>&gpu=webgpu`), five boots each.
+The bake call only: not the lazy import, the texture or the upload. A dev-server build; a production build was not timed. The
+game built the full stage at `medium` (joints on highland) and tone only at `low`.
+
+| Map | Size | `medium`: median (range), ms | `low`: median (range), ms |
+|---|---|---|---|
+| `milh_flats_l` | 96x96 | 24.1 (24.0 to 25.2) | 25.6 (24.6 to 26.7) |
+| `long_crest` | 96x96 | 25.1 (23.8 to 25.7) | 24.2 (22.2 to 24.8) |
+| `qarn_hadid` | 48x48 | 12.2 (10.6 to 12.7) | 10.9 (10.7 to 11.8) |
+
+**Follow-ups proposed.** No look or preset is changed here.
+
+1. Preparation is over on both sizes. Profile the bake, then make it cheaper or take it off the loading path. Where its time
+   goes was not measured.
+2. Before anyone sheds part of the stage: a way of timing that can resolve 0.3 ms, starting with the two states.
+3. If the frame stays over, the design's order is: `medium` goes tone only; then joints on `high` only; then `low` builds no
+   stage; each read again, and the lead picks. These numbers do not pick a step: `low`, already tone only, reads no lighter.
+4. The `webgpu:abba --height-blend` column draws every map with the arid blend tones, has no preset option, and takes its z1
+   and z2.5 views after the first figure count. The 2 Dec table on GH-1226 came from it, so its highland rows had no joint
+   step; if it ran with 0 and 300 figures, as its columns suggest, its z1 and z2.5 views had no figures.
+
+**Not measured:** z1 and z2.5 with 300 figures (the 2 Dec table heads those columns "last"), `high` with the map's own tones, a collapse splice, a production build, another GPU, the JavaScript heap, and
+80x80 (the one map of that size is opted out of the blend). The driver that took these readings is not committed.

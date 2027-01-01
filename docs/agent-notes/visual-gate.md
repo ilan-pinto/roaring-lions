@@ -127,6 +127,14 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   under the fireball and reads 0 px / 0.3423 at 200 against 7251 px / 1.4411 at
   2000. A gated `blast` scenario here is the thing that would let this gate see
   the package at all, and it does not exist yet.
+  **Since GH-3328 (30 Dec 2026) there is a report-only one, `blast-light`:** `soft-smoke`'s ground and view, one mortar bomb
+  landed at the camera's centre (`spawnShellLandingAt`) and aged 12 frames of a fixed 16 ms, 192 ms, where the light peaks.
+  Hiding the layer moves 28653 px / 2.0358 over the world view, bit-identical on three fresh loads (linux-x64-swiftshader, the
+  same renderer string as CI's), and 0 px / 0.0000 with the landing's `flashLights.spawn` removed. The first three loads read
+  27963 to 28087: every differing pixel was dust at the blast's foot, which draws from `Math.random` (`vfx/particles.ts`), so
+  the scene gives that call a fixed sequence for its one landing and puts it back. The floor is provisional until three CI
+  readings replace it; it votes on nothing and stores no baseline. It costs about a minute in shard 1. The gate now guards a
+  report-only scene's self-checks as well as its capture, so one that throws there cannot stop the run.
   **The blast harness waits for a STEADY loop, not a fixed time** (2026-09-25).
   It waits for 5 consecutive frames of 150 ms or less, with a 30 s ceiling
   (`SETTLE_STEADY_FRAMES`, `SETTLE_STEADY_MAX_FRAME_MS`, `SETTLE_TIMEOUT_MS`;
@@ -382,10 +390,21 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   against its provisional floors (`-> REPORT-ONLY (would PASS; votes on nothing)`), and votes on nothing: `evaluateLayerCheck`
   marks the verdict `gated: false`, and the gate pushes only `votingFailures`. Use it for a floor that must come from three CI
   readings on a scenario that is already gated, where `PENDING`'s infinite floors would turn every `visual` run red.
-- Today: `kitted`'s POSITIVE bloom check (glint on), provisional 42 px / 0.0089 from RL Old Mac's 127 px / 0.0267 (PR 2163). Its
-  `zero` twin, asked with the glint held hidden, still gates. To end it: read the `layer "bloom": hiding it moved ...` line of
-  the `kitted` block in three CI `visual` logs, set the floor to a third of the smallest, rounded down, delete `reportOnly`
-  (and its entry in `baseline.test.ts`'s `REPORT_ONLY`), and watch it red with bloom strength 0 on that frame.
+- Today: `kitted`'s `glint` check (GH-3183): 10 px / 0.0008 on a Mac's SwiftShader, too little to vote on; `vehicle` asks the
+  glint question. To end it: a subject that lights more of this frame, then three CI readings, a third of the smallest, delete
+  `reportOnly` (and its entry in `baseline.test.ts`'s `REPORT_ONLY`), and watch it red with every glint gain at 0.
+
+## Glint and bloom after GH-3183
+
+- Hand weapons left the glint tier that blooms, and they were most of both signals. `vehicle`'s glint floor is now 0 px /
+  0.0005 (18 px / 0.0017). With one tier's gain at 0: a dead vehicle barrel tier reads 0.0003 and goes red; a dead hand
+  tier (0.0014) and a dead point tier (0.0017, nothing of it in the frame) pass.
+- No parked vehicle replaces the hand weapons at this view and zoom: 16 facings of seven types, best single copy 13 px,
+  none blooming. A zoomed or driven subject is untried (`hdr-gains.ts`: a lined-up Lavi barrel is 1.49 at zoom 3).
+- The one POSITIVE bloom check is `aftermath`'s (51628 px / 4.4411). Its light is gunfire: seven muzzle flashes at tick 300,
+  off the frame's top-left corner. If it goes red after a rules change, run `pnpm perf:bloom-census -- --aftermath=only` (it
+  exits 1 on these flashes; read its attribution rows) and read the source again; do not lower the floor.
+- Every number here is from a Mac; CI's readings replace them.
 
 ## The `rubble` scenario (GH-1197 P5)
 

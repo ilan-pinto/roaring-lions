@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { audioManifest, units } from '@lions/data';
 import {
+  JEEP_TYPES,
   ORDER_VERBS,
   VOICE_CLASSES,
   ackLineKey,
@@ -76,6 +77,17 @@ describe('voiceClassOf (spec §3)', () => {
   });
 });
 
+describe('JEEP_TYPES (GH-1904)', () => {
+  it('names shipped KDF vehicles that speak as a crew, so the jeep line can be asked for', () => {
+    expect([...JEEP_TYPES]).toEqual(['jeep_shoded']);
+    for (const id of JEEP_TYPES) {
+      const u = Object.values(units).find((x) => x.id === id);
+      expect(u && voiceClassOf(u), id).toBe('crew');
+      expect(u?.faction, id).toBe('kdf');
+    }
+  });
+});
+
 describe('languageOf (spec §3, D10)', () => {
   it('KDF speaks Hebrew, the three doctrines Arabic, civilians nothing', () => {
     expect(languageOf('kdf', LANGS)).toBe('he');
@@ -86,17 +98,19 @@ describe('languageOf (spec §3, D10)', () => {
 });
 
 describe('the key grammar (R-5)', () => {
-  // + 3 (pass C2/C4, A1): the broken, immobilised and gun-out calls.
-  it('is twenty-three keys per language, distinct, and ASCII <lang>.<class>.<trigger>', () => {
+  // + 3 (pass C2/C4, A1): the broken, immobilised and gun-out calls. + 2 (GH-1904): the helicopter's missile call and the jeep's move.
+  // + 1 (GH-3300): the breach.
+  it('is twenty-six keys per language, distinct, and ASCII <lang>.<class>.<trigger>', () => {
     const he = allLineKeys(['he']);
-    expect(he).toHaveLength(23);
-    expect(new Set(he).size).toBe(23);
+    expect(he).toHaveLength(26);
+    expect(new Set(he).size).toBe(26);
     for (const k of he) expect(k).toMatch(/^[a-z]{2}\.(infantry|crew|engineer|air|common)\.[a-z]+$/);
-    expect(allLineKeys(['he', 'ar', 'he'])).toHaveLength(46);
+    expect(allLineKeys(['he', 'ar', 'he'])).toHaveLength(52);
   });
 
   it('declares each call once per language', () => {
-    expect(allLineKeys(['he'])).toHaveLength(23);
+    expect(allLineKeys(['he'])).toContain('he.air.missile');
+    expect(allLineKeys(['he'])).toContain('he.common.breach');
     for (const c of ['pinned', 'broken', 'immobilised', 'gunout']) expect(allLineKeys(['he', 'ar'])).toContain(`ar.common.${c}`);
     expect(allLineKeys(['he', 'ar'])).toContain('ar.common.pinned');
     expect(pinnedLineKey('he')).toBe('he.common.pinned');

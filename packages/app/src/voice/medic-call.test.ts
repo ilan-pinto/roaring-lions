@@ -3,7 +3,7 @@ import type { AnnouncementManifest } from '@lions/render';
 import type { SimEvent } from '@lions/sim';
 import audioManifest from '../../../../data/audio.json';
 import en from '../i18n/en.json';
-import { INITIAL_ANNOUNCE, decideAnnouncements, medicCallInputs } from './announce';
+import { INITIAL_ANNOUNCE, decideAnnouncements, freePlayMedicInputs, medicCallInputs } from './announce';
 
 const shipped = (audioManifest as unknown as { voices: { announcements: AnnouncementManifest } }).voices.announcements;
 const down = (entity: number): SimEvent => ({ kind: 'woundedDown', tick: 0, entity, parent: 5, by: 20 }) as SimEvent;
@@ -20,6 +20,22 @@ describe('medicCallInputs (GH-707 P2)', () => {
   it('the other seat hears its own men, not seat 0\'s', () => {
     expect(medicCallInputs([down(12)], side, 1)).toEqual([{ event: 'medic' }]);
     expect(medicCallInputs([down(1)], side, 1)).toEqual([]);
+  });
+});
+
+describe('freePlayMedicInputs (GH-1904)', () => {
+  const free = { mission: false, room: false, quiet: false };
+
+  it('raises the call in a Free Play for our own man, and for nobody else\'s', () => {
+    expect(freePlayMedicInputs(free, [down(1)], side)).toEqual([{ event: 'medic' }]);
+    expect(freePlayMedicInputs(free, [down(12), down(31)], side)).toEqual([]);
+    expect(freePlayMedicInputs(free, [down(12)], side, 1)).toEqual([{ event: 'medic' }]);
+  });
+
+  it('stays out of a mission, a versus room and a quiet catch-up tick', () => {
+    expect(freePlayMedicInputs({ ...free, mission: true }, [down(1)], side)).toEqual([]);
+    expect(freePlayMedicInputs({ ...free, room: true }, [down(1)], side)).toEqual([]);
+    expect(freePlayMedicInputs({ ...free, quiet: true }, [down(1)], side)).toEqual([]);
   });
 });
 

@@ -12,6 +12,7 @@ import { BLOOM_RADIUS, BLOOM_RESOLUTION_SCALE, BLOOM_SMOOTH_WIDTH, BLOOM_STRENGT
 import type { OutputMaths } from './post-chain.node';
 import type { BloomMaths } from './bloom.node';
 import { AO_RADIUS_TILES, AO_RESOLUTION_SCALE, AO_SCALE, isAoOccluder, seededAoNoiseTexture } from './ao-occluder';
+import { aoDepthPerUv, aoDepthTolerance, aoTapWeightOps, aoUpsampleOps } from './ao-upsample';
 import type { AoMaths } from './post-chain.node';
 import { READBACK_LAYOUT, normaliseReadback } from './readback';
 import type { ReadbackMaths } from './capture-view.node';
@@ -39,6 +40,7 @@ export const AO_MATHS: AoMaths = {
   scale: AO_SCALE,
   isOccluder: isAoOccluder,
   seededNoiseTexture: seededAoNoiseTexture,
+  upsample: { tolerance: aoDepthTolerance, depthPerUv: aoDepthPerUv, tapWeight: aoTapWeightOps, blend: aoUpsampleOps },
 };
 
 /** T8: the readback layout and normaliser (`readback.ts`), passed to `createNodeBackend` for the same reason. */

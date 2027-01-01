@@ -5,7 +5,7 @@ import { canonicalOrder, type Frame, type MatchConfig } from '@lions/net';
 import { LiveRecording, recordedEnd } from './live-recording';
 import { dropHeldReplay, heldReplay } from './replay-store';
 import { parseReplay, serializeReplay } from './replay-file';
-import { SCRIPT_BUILD, SCRIPT_TICKS, playScriptedMatch, scriptedConfig } from './replay-game.test-helper';
+import { ECONOMY_TICKS, SCRIPT_BUILD, SCRIPT_TICKS, playEconomyMatch, playScriptedMatch, scriptedConfig } from './replay-game.test-helper';
 
 const halt = (tick: number): Frame => ({ tick, cmds: canonicalOrder([{ seat: 0, seq: tick, cmd: { kind: 'halt', ids: [tick] } }]) });
 const sim = (tick: number, hash = 5): { tickCount: number; hash(): number } => ({ tickCount: tick, hash: () => hash });
@@ -98,5 +98,36 @@ describe('a recording that cannot be whole is dropped whole, and the match plays
     expect(r.finish(sim(1), won, scriptedConfig())).not.toBeNull();
     expect(r.finish(sim(1), won, scriptedConfig())).toBeNull();
     expect(r.whole).toBe(false);
+  });
+});
+
+// GH-2316: the room's economy is not in `sim.hash()`, so a recording of a room with a runtime also keeps the runtime's `economyHash()`, and a
+// recording of a room without one keeps no such word at all (never null, never 0).
+describe('the economy word at the end of a recording', () => {
+  it('a unit: the runtime handed to finish is read once, after the match, and written as it reads; no runtime, no word', () => {
+    const r = new LiveRecording({ build: SCRIPT_BUILD, config: scriptedConfig() });
+    for (let t = 0; t < 3; t++) r.beforeFrame(halt(t));
+    expect(r.finish(sim(3), won, scriptedConfig(), { economyHash: () => -4242 })?.end.economy).toBe(-4242);
+    for (const rt of [null, undefined]) {
+      const q = new LiveRecording({ build: SCRIPT_BUILD, config: scriptedConfig() });
+      for (let t = 0; t < 3; t++) q.beforeFrame(halt(t));
+      const f = q.finish(sim(3), won, scriptedConfig(), rt);
+      expect(f).not.toBeNull();
+      expect(f !== null && 'economy' in f.end).toBe(false);
+    }
+  });
+
+  it('a recorded economy room writes the runtime\'s economy hash at the end, and it survives the file', () => {
+    const m = playEconomyMatch();
+    expect(m.file.end.ticks).toBe(ECONOMY_TICKS);
+    expect(m.file.end.referee).toEqual(m.live);
+    expect(m.file.end.economy).toBe(m.economy);
+    expect(parseReplay(serializeReplay(m.file), { build: SCRIPT_BUILD }).end.economy).toBe(m.economy);
+  });
+
+  it('a recorded mirror room (no runtime) writes no economy word, in the value or in the text', () => {
+    const m = playScriptedMatch();
+    expect('economy' in m.file.end).toBe(false);
+    expect(serializeReplay(m.file)).not.toContain('"economy"');
   });
 });

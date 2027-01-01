@@ -309,6 +309,12 @@ export interface IntentWorld {
    * stands) and the click says why it will not fire. Optional so a fake world need not answer it.
    */
   gunOut?(id: number): boolean;
+  /**
+   * GH-3282 (missile resupply): is an empty weapon the ONLY thing that keeps `id` from an order to fire on `target`? The sim's own
+   * `emptyFor`, asked, never worked out: true when `canFocus` refuses the pair and would accept it with a round in the tube. Such a
+   * unit is not sent at the enemy by the click (`resolvePointer`'s hostile rung). Optional so a fake world need not answer it.
+   */
+  outOfRounds?(id: number, target: number): boolean;
   /** GH-707: may `id` be sent to rescue the wounded `target`? The sim keeps its own `canRescue`
    *  private, so the adapter asks the one thing it can read -- the unit is a medic -- and the
    *  sim's command gate refuses the rest (a refused `rescue` changes nothing). */
@@ -439,6 +445,15 @@ export interface Resolution {
    */
   tunnelRefused?: boolean;
   /**
+   * GH-3282 (missile resupply, design section 5): the click picked an enemy and somebody selected has no rounds left for it
+   * (`IntentWorld.outOfRounds`). Those units are NOT walked at the enemy: they get a `halt` where they stand (one inside a
+   * building keeps its post and gets nothing), and the rest of the selection gets exactly the order it would have had without
+   * them. `'all'` when nothing but that halt came of the click: the deny cue (`orderDenied`) and the `blocked` cursor, although
+   * `intents` is not empty. `'some'` when somebody else acts. GH-3284: the resolution carries a `note` that says so, unless the
+   * others' order already has one.
+   */
+  outOfRounds?: 'all' | 'some';
+  /**
    * Where the order's marker goes, when that is not the click's ground point:
    * the target's own tile, set only when the hostile rung resolved a focus
    * (R-18). `issueOrder` reads it.
@@ -534,6 +549,26 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
 
   const target = ctx.hostile ?? -1;
   if (target >= 0 && !append) {
+    // GH-3282: a unit whose only weapon for this enemy is empty stays where it is. Before this it failed `canFocus`, fell into
+    // the remainder and was attack-moved onto the enemy's tile with nothing to fire. The others are resolved as if it had not
+    // been selected (no empty unit is among them, so this does not come back here), and the stay-put halt rides along.
+    const dry = world.outOfRounds === undefined ? [] : ids.filter((i) => world.outOfRounds?.(i, target) === true);
+    if (dry.length > 0) {
+      const drySet = new Set(dry);
+      const others = ids.filter((i) => !drySet.has(i));
+      const stay = haltTargets(dry, (i) => world.garrisoned(i));
+      const halt: PlayerIntent[] = stay.length > 0 ? [{ kind: 'halt', ids: stay }] : [];
+      const res: Resolution =
+        others.length > 0 ? resolvePointer(world, { ...ctx, ids: others }) : { intents: [], roe: roeTierAt(world, (ctx.hostileAt ?? { x, y }).x, (ctx.hostileAt ?? { x, y }).y), marker: false };
+      const all = res.intents.length === 0;
+      // GH-3284: say why the team did not go. One note a click: what the others' order has to say wins, and the card says the rest.
+      return {
+        ...res,
+        intents: [...res.intents, ...halt],
+        outOfRounds: all ? 'all' : 'some',
+        note: res.note ?? { text: t('intent.attack.noRounds'), tone: all ? 'mute' : 'info' },
+      };
+    }
     const focused = resolveFocus(world, ids, target, ctx.hostileAt ?? { x, y });
     if (focused) return focused;
   }
@@ -926,13 +961,16 @@ export interface OrderSink {
 /**
  * Did a click with `selected` units under command come to nothing? Either a
  * protected structure refused it (`refused`), or units were selected and not
- * one intent came of it. An empty selection is not a denial -- there was no
+ * one intent came of it, or the only thing that came of it was the halt of
+ * units with no rounds left for the enemy it picked (`outOfRounds: 'all'`). An empty selection is not a denial -- there was no
  * order to refuse -- and neither is an armed support call, whose acceptance
  * only the runtime knows.
  */
 export function orderDenied(res: Resolution, selected: number): boolean {
   if (res.armed) return false;
   if (res.refused === true) return true;
+  // GH-3282: only the stay-put halt of units with no rounds came of the click.
+  if (res.outOfRounds === 'all') return selected > 0;
   return selected > 0 && res.intents.length === 0;
 }
 

@@ -162,6 +162,14 @@
         "#7A5514"
       ],
       "note": "Added for the compound gate (GH-1438 E2, the lead's 22 Nov approval of Q8): the yellow that heavy gate steel and hazard paint wear, DDA92A at the top down to 7A5514 in the shade. Descending brightness like every ramp: index 0 is the lightest. RESERVED for gate and hazard paint: no terrain, building wall, unit or vehicle takes it, and no theme names it in TerrainTones.paletteRamps. `theme_only` keeps it OUT of the shared quantiser set, so no existing map's composed terrain can move. The gate structure rows draw signal.1."
+    },
+    "sand": {
+      "theme_only": true,
+      "role": "the southern coastal plain's open sand, the ground of a map whose land block says ground: coast. Procedural terrain only (GH-3325).",
+      "colors": [
+        "#D1BE9E"
+      ],
+      "note": "Added for the coastal plain's ground (GH-3325; the lead approved the colour on 28 Dec 2026, GH-3248). It is limestone.2 and limestone.3 mixed half and half, channel by channel. The plain's sand sits between the two: limestone.2 drew near white and read as snow or salt, limestone.3 is the arid theme's own ground, and the palette has no entry between them, so the ground build snapped the mix back to limestone.2. One entry, so the descending-brightness rule is vacuous. `theme_only` keeps it OUT of the shared quantiser set: only the coast ground names it in TerrainTones.paletteRamps, so no other map's composed terrain can move (packages/app/src/terrain-defaults.test.ts pins them)."
     }
   },
   "reserved": {
@@ -183,13 +191,13 @@
         "hostile_text": "#F26A55",
         "neutral": "#E8C33A"
       },
-      "variants_note": "Colour-vision-deficiency alternates of the four colours above, selected by accessibility.colorVision and applied by theme.css's :root[data-cvd=...] blocks and @lions/data's paletteTeamColors(). Gated by tools/src/cvd.test.ts: every pair stays apart by CIE76 ΔE ≥ 25 under Machado et al. 2009 severity-1.0 simulation of its OWN kind, and hostile_text clears 4.5:1 on --bg (tools/src/bad-text-contrast.test.ts). deuteranopia and protanopia share the Okabe–Ito blue/vermillion/yellow triad (indistinguishable dichromacy classes for this palette's own hues); tritanopia keeps kedem and hostile untouched -- they are already ΔE 117 apart under tritanopia -- and only swaps neutral, since S-cone loss is what confuses the default's yellow against sand/limestone terrain, not the blue-vs-red pair. Every entry here is a duplicate hex of one already counted in `colors` above or a fresh pick; validate_data.mjs's total_colors count walks this map alongside `colors` (see its `reserved.<band>.variants` handling) so the count stays honest.",
+      "variants_note": "Colour-vision-deficiency alternates of the four colours above, selected by accessibility.colorVision and applied by theme.css's :root[data-cvd=...] blocks and @lions/data's paletteTeamColors(). Gated by tools/src/cvd.test.ts: every pair of kedem, hostile and neutral, and hostile_text against neutral, stays apart by CIE76 ΔE ≥ 25 under Machado et al. 2009 severity-1.0 simulation of its OWN kind, and hostile_text clears 4.5:1 on the panel and tile grounds (tools/src/bad-text-contrast.test.ts). deuteranopia and protanopia share the Okabe–Ito blue and vermillion (indistinguishable dichromacy classes for this palette's own hues); deuteranopia's warning yellow is a lighter #F5EB6E than protanopia's Okabe–Ito #F0E442 (GH-3326): on screen at dawn #F0E442 fell to ΔE 21.9 from the enemy colour (tools/src/tone_map_team_colours.test.ts holds the floor of 25 after the tone mapper), and its hostile_text is a deeper #E57A2C where protanopia keeps #F2A15C, which stood only ΔE 19.4 from the lighter yellow; tritanopia keeps kedem and hostile untouched -- they are already ΔE 117 apart under tritanopia -- and only swaps neutral, since S-cone loss is what confuses the default's yellow against sand/limestone terrain, not the blue-vs-red pair. Every entry here is a duplicate hex of one already counted in `colors` above or a fresh pick; validate_data.mjs's total_colors count walks this map alongside `colors` (see its `reserved.<band>.variants` handling) so the count stays honest.",
       "variants": {
         "deuteranopia": {
           "kedem": "#0072B2",
           "hostile": "#D55E00",
-          "hostile_text": "#F2A15C",
-          "neutral": "#F0E442"
+          "hostile_text": "#E57A2C",
+          "neutral": "#F5EB6E"
         },
         "protanopia": {
           "kedem": "#0072B2",
@@ -232,5 +240,5 @@
     }
   },
   "mask_key": "#FF00FF",
-  "total_colors": 93
+  "total_colors": 94
 }

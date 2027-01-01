@@ -60,6 +60,7 @@ import type { MapId } from '@lions/data';
 import { VERSUS_FAIR_MAPS, matchDigest, validateConfig, type Faction } from '@lions/net';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { runtimeRowsOf } from '../../../packages/sim/src/runtime-snapshot-schema';
+import { RISE_TICKS, riseAdvance, riseDrive, riseWorld as simRiseWorld } from '../../../packages/sim/src/rise-world.test-helper';
 import { FWD_TICKS, forwardAdvance, forwardDrive, forwardWorld } from '../../../packages/sim/src/runtime-forward-world.test-helper';
 import { VW_TICKS, versusWorksAdvance, versusWorksDrive, versusWorksWorld } from '../../../packages/sim/src/runtime-versus-works-world.test-helper';
 import { WORKS_ORDER, padFor } from '../backtest/versus-works';
@@ -68,10 +69,13 @@ import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../packages/sim/src/device-world.test-helper';
 import { REPAIR_WORLD_TICKS, repairWorld as simRepairWorld } from '../../../packages/sim/src/repair-world.test-helper';
+import { SORTIE_WORLD_TICKS, sortieWorld as simSortieWorld } from '../../../packages/sim/src/sortie-world.test-helper';
 import { MAGAZINE_WORLD_TICKS, magazineWorld as simMagazineWorld } from '../../../packages/sim/src/magazine-world.test-helper';
 import { BREACH_WORLD_TICKS, breachWorld as simBreachWorld } from '../../../packages/sim/src/breach-world.test-helper';
+import { RESTOCK_WORLD_TICKS, restockWorld as simRestockWorld } from '../../../packages/sim/src/restock-world.test-helper';
 import { RUNS_H, RUNS_W, RUNS_WORLD_TICKS, RUNS_X, runsWorld as simRunsWorld } from '../../../packages/sim/src/runs-world.test-helper';
 import { WIRE_COST, WIRE_CUT_Y, WIRE_H, WIRE_W, WIRE_WORLD_TICKS, WIRE_X, wireWorld as simWireWorld } from '../../../packages/sim/src/wire-world.test-helper';
+import { FIELD_BUDGET_WORLD_TICKS, fieldBudgetWorld as simFieldBudgetWorld } from '../../../packages/sim/src/field-budget-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -459,12 +463,31 @@ export function repairWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The sortie world (GH-3261): a jet and a helicopter bomb a hulk, fly home, land and are armed again. The only world with a type that has a `sortie`,
+ * and so the one in which the home columns and `airWant` move. It is the sim package's own (`sortie-world.test-helper.ts`, which `SORTIE_WORLD_PIN`
+ * and `sortie.test.ts` also run).
+ */
+export function sortieWorld(): SnapWorld {
+  const w = simSortieWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The magazine world (GH-3016): a truck's cannon and a crew's launcher run dry. The only world with a weapon `magazine`, and so the one in
  * which `storesLeft` moves; its launcher also gives `prStructure` a shell in flight at a house. The world is the sim package's own (`magazine-world.test-helper.ts`, which `MAGAZINE_WORLD_PIN` and
  * `magazine.test.ts` also run).
  */
 export function magazineWorld(): SnapWorld {
   const w = simMagazineWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
+ * The restock world (GH-3282, missile resupply S2): a carrier, a camp nobody owns and an owned workshop hand rounds back to four missile
+ * teams, one of them riding. The only world that registers a `restock_s` effect, and so the one in which `auraRestock` and `restockClock`
+ * move (and in which `storesLeft` goes back UP). The world is the sim package's own (`restock-world.test-helper.ts`, which
+ * `RESTOCK_WORLD_PIN` also runs).
+ */
+export function restockWorld(): SnapWorld {
+  const w = simRestockWorld();
   return simWorld(w.sim, w.drive);
 }
 /**
@@ -482,7 +505,7 @@ export function breachWorld(): SnapWorld {
  * The runs world (GH-73 B1): an engineer lays a test Jersey run south down the one open column of a boulder field, a tile at
  * a time, closing the last ground wheels could use; after it is done an anchor is added mid-match and cannot be snapped on
  * the vehicle mask. Until B3 makes a shipped type buildable as a run, the only world in which `siteDir`, `siteCursor` and
- * `runLive` move (and, its run being wheels-only, `barrierWheel` and `barrierLive`: no shipped map or mission raises a wheeled barrier), and the only one in which `sealAnchorSkipped` does (a mask must have no open tile anywhere on the map).
+ * `runLive` move (and, its run being wheels-only, `barrierWheel` and `barrierLive`: in play one stands from the start only in First Light, GH-3271, or where the player builds one, and neither is a census world), and the only one in which `sealAnchorSkipped` does (a mask must have no open tile anywhere on the map).
  * The world is the sim package's own (`runs-world.test-helper.ts`).
  */
 export function runsWorld(): SnapWorld {
@@ -491,12 +514,25 @@ export function runsWorld(): SnapWorld {
 }
 /**
  * The wire world (GH-73 B5): an engineer stakes a run of costed wire across the whole map, a squad wades it, a sapper blows one
- * tile of it and the squad walks back through the gap. The only world in which a costed barrier stands, and so the one in which
- * `footCost` and `footCostLive` move (no shipped map authors one, and no versus menu offers a run). The world is the sim
+ * tile of it and the squad walks back through the gap. The only census world in which a costed barrier stands, and so the one in which
+ * `footCost` and `footCostLive` move (in play one stands from the start only in First Light, GH-3271, or where the player builds one; no versus menu offers a run). The world is the sim
  * package's own (`wire-world.test-helper.ts`).
  */
 export function wireWorld(): SnapWorld {
   const w = simWireWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
+ * The field-budget world (GH-2779): on a 128 x 64 map, side 0 sends 160 (150 men, 10 trucks) east and side 1 sends 40 west in the same
+ * tick, so each side's group order asks for more slot fields than its half of `FIELD_BUILD_BUDGET_CELLS`: each builds 32 (side 0 also its
+ * trucks' anchor) and queues the rest (127 and 8). At tick 11 a newer order re-queues 30 of side 0's and a halt leaves 10 stale entries for
+ * the drain to drop, and the second round of orders at 300 fills both lists again. The only census world in which the deferred slot-field
+ * lists (`fpNext`, `fpFirst`, `fpLast`, `fpCount`, `fpTile`, `fpDomain`, `fpAnchor`) move: no other census world orders
+ * enough units at once to reach a side's half. The world is the sim package's own (`field-budget-world.test-helper.ts`, which
+ * `FIELD_BUDGET_WORLD_PIN` and `field-budget.test.ts` also run).
+ */
+export function fieldBudgetWorld(): SnapWorld {
+  const w = simFieldBudgetWorld();
   return simWorld(w.sim, w.drive);
 }
 /**
@@ -577,6 +613,22 @@ export function forwardCampWorld(): SnapWorld {
     anchors: anchorsOf(sim, rt),
     driveAt: (t) => forwardDrive(rt, t),
     advanceOnce: () => forwardAdvance({ sim, rt }),
+  };
+}
+/**
+ * The high-ground world (GH-3293): two squads walk up a rise each; one holds it until it pays (tick 252), the other leaves unpaid at 238.
+ * The only world made to move `runtime.riseHold` and `runtime.risePaid`: before it, the two rows moved, or not, with how some fight of a
+ * versus room fell out. The world is the sim package's own (`rise-world.test-helper.ts`).
+ */
+export function riseWorld(): SnapWorld {
+  const { sim, rt } = simRiseWorld();
+  return {
+    sim,
+    runtime: rt,
+    carried: [],
+    anchors: anchorsOf(sim, rt),
+    driveAt: (t) => riseDrive(sim, t),
+    advanceOnce: () => riseAdvance({ sim, rt }),
   };
 }
 export function goldenEconomy(): SnapWorld {
@@ -805,6 +857,13 @@ export function worldSpecs(): WorldSpec[] {
     },
   });
   out.push({
+    id: `sorties (${SORTIE_WORLD_TICKS})`,
+    // On its pad (0), out, on the way home, gliding in, being armed, with an order waiting, out again, and waiting where its camp was.
+    plan: { Ts: [0, 60, 150, 220, 330, 430, 600, 760, 900, 1200], horizon: 150, tailFrom: 200, end: SORTIE_WORLD_TICKS },
+    build: sortieWorld,
+    exercised: (a) => (a.sim.state.airState[0] === 2 && a.sim.state.airWant[0] === 6 ? null : 'the sortie world stopped bringing its jet home to wait for a camp'),
+  });
+  out.push({
     id: `magazines (${MAGAZINE_WORLD_TICKS})`,
     // Full (0), part-spent, both dry, and late. The horizon is 150 so the last cut ends inside the run.
     plan: { Ts: [0, 20, 40, 60, 80, 90, 120, 200, 300], horizon: 150, tailFrom: 100, end: MAGAZINE_WORLD_TICKS },
@@ -812,6 +871,23 @@ export function worldSpecs(): WorldSpec[] {
     exercised: (a) => {
       const left = a.sim.state.storesLeft;
       return left[0] === 0 && left[2] === 0 ? null : 'the magazine world stopped running its cannon and its launcher dry';
+    },
+  });
+  out.push({
+    id: `restock (${RESTOCK_WORLD_TICKS})`,
+    // Covered and counting from the first aura tick (0, 5), the clock stopped by a shot (30, 150), a tick short of the first round and
+    // the tick after it (198, 200: the cell's, at 199), a team under fire (400), the hull in reach and the kept rounds spent (570, 600),
+    // a clock mid-count (850), the round and its shot (881), the camp's first (901), the team aboard and the carrier on the road (1020,
+    // 1100), a rider being handed rounds (1300) and a tick short of the last (1458). The horizon is 120 so the last cut ends inside the run.
+    plan: { Ts: [0, 5, 30, 150, 198, 200, 400, 570, 600, 850, 881, 901, 1020, 1100, 1300, 1458], horizon: 120, tailFrom: 100, end: RESTOCK_WORLD_TICKS },
+    build: restockWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { restockLive: boolean; auraRestock: Int32Array };
+      if (!it.restockLive) return 'the restock world stopped registering a supply point: restockLive is false at its end';
+      // Ids in spawn order: the saver 0 (riding at the end), the camper 3, the walker 4, the cell 9.
+      const left = a.sim.state.storesLeft;
+      if (left[0] !== 2 || left[6] !== 4 || left[8] !== 2 || left[18] !== 4) return 'the restock world stopped handing its rounds back';
+      return it.auraRestock[0] === 100 && a.sim.state.carriedBy[0] === 1 ? null : 'the restock world stopped restocking its rider';
     },
   });
   out.push({
@@ -848,6 +924,15 @@ export function worldSpecs(): WorldSpec[] {
       return null;
     },
   });
+  out.push({
+    id: `field-build budget (${FIELD_BUDGET_WORLD_TICKS})`,
+    // Before the order (0, 10), mid-queue after it (11) and after the newer order (12), nearly drained (13), empty (100), and the second big order's
+    // queue (301). The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 10, 11, 12, 13, 100, 301], horizon: 150, tailFrom: 200, end: FIELD_BUDGET_WORLD_TICKS },
+    // No `exercised` check: the queue is empty again at the end by design, and the census's own moved-rows read is what proves the
+    // seven queue rows move in this world and nowhere else.
+    build: fieldBudgetWorld,
+  });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });
   out.push({
     id: `forward camp (${FWD_TICKS})`,
@@ -864,6 +949,18 @@ export function worldSpecs(): WorldSpec[] {
       if (rt.worksOffers()[0]?.left !== 0) return 'the forward-camp world stopped spending its work count';
       return null;
     },
+  });
+  out.push({
+    id: `high ground (${RISE_TICKS})`,
+    // Before the climb (0), both counts just begun (60) and mid-count (97, 150), one rise given up (240), the other a tick short of
+    // paying and the tick it pays (251, 252), the paid rise still held (300) and left (450). The horizon is 200 so the last cut ends
+    // inside the run.
+    plan: { Ts: [0, 60, 97, 150, 240, 251, 252, 300, 450], horizon: 200, tailFrom: 100, end: RISE_TICKS },
+    build: riseWorld,
+    // No camp, so nothing is delivered and nothing queues a rally: the CLI checks that this stays true.
+    noQueuedBoundary: 'the high-ground world has no camp, so it delivers no unit and queues no rally order after a tick',
+    // The world exists for one rise paid and one not: the 30 intel is the first squad's alone.
+    exercised: (a) => (a.runtime?.intel === 30 ? null : `the high-ground world stopped paying one rise of two: ${String(a.runtime?.intel)} intel at its end (need 30)`),
   });
   out.push({
     id: 'field works tel_marum kdf/kdf 1000',
@@ -1154,7 +1251,7 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ...rows('boardGoal', 'embarking onto a transport: no witness driver issues board or air-carrier orders. Covered by a world that loads infantry into a carrier'),
   ...rows('patrolX patrolY patrolCount patrolIdx patrolLive patrolLegIds', 'patrol stances: no witness driver or placement sets one (the ambush stance, `stance` and `ambushRadiusSq`, moves in the golden formation world). Covered by a world whose units patrol'),
   ...rows('smoke smokeCooldown pendingStrikes', 'abilities reachable only from the player UI (smoke, fire-support strikes): no witness driver calls them. Covered by a world whose driver lays smoke and calls a strike'),
-  ...rows('airWant', 'air carriers (GH-698): the air units of the witness worlds are drones, which never take a load or unload order. Covered by an air-carrier world'),
+  // (airWant left this list at GH-3261: the sortie world's aircraft want EGRESS and REARM.)
   ...rows(
     'runtimeQueue',
     'runtime commands (build, setRally, cancelBuild) queued through `queueCommand`: every witness driver calls the runtime directly (`requestBuild`), and the golden economy\'s `command` variant ' +
@@ -1186,9 +1283,19 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'Covered by no world while devices are load-time only, which is the design (invariant 4: nothing outside the sim plants one mid-match)'
   ),
   ...rows(
+    'sortieLive',
+    'sorties (GH-3261): set once, by addUnitType, when a registered type has a `sortie`, so it holds its build value at every cut (the home ' +
+      'columns DO move: the sortie world is delivered a second jet). Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first such type mid-match'
+  ),
+  ...rows(
     'storesLive',
     'weapon magazines (GH-3016): set once, by addUnitType, when a registered type has a weapon `magazine`, so it holds its build value at every cut ' +
       '(`storesLeft` DOES move, in the magazine world). Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first such type mid-match'
+  ),
+  ...rows(
+    'restockLive',
+    'missile resupply (GH-3282): set once, by addUnitType or addStructureType, when a registered type has a `restock_s` effect, so it holds its build value at every cut ' +
+      '(`auraRestock` and `restockClock` DO move, in the restock world). Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first such type mid-match'
   ),
   ...rows(
     'apsStockLive',
@@ -1239,9 +1346,9 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'the sim package\'s own witness sees this row filled between the queue and the tick (`walkVersusWorks`, `versusWorks@3-`). Covered by a world whose frame queues a works request that the cut precedes'
   ),
   ...rows(
-    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents runtime.riseHold',
-    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes, and the high-ground rise hold (no witness world holds one; `risePaid` left this list at GH-1360 S5b: with the infantry gap at 2 a witness world pays a rise, and the census said to delete the exemption). ' +
-      'Covered by a campaign mission replay with a marking objective and a high-ground rise'
+    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents',
+    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes (the high-ground rows `riseHold` and `risePaid` have a world of their own since GH-3293). ' +
+      'Covered by a campaign mission replay with a marking objective'
   ),
   ...rows(
     'runtime.rosterPool runtime.entityRoster',
@@ -1267,6 +1374,11 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'the fires officer\'s priority call (GH-298, officers S6), `when: \'officer\'` rows: only a runtime with an officer in its slot carries them, no witness world here ' +
       'fields one, and no shipped mission has a slot. Their restore is forked in the sim package (`PRIORITY_WORLD` in `snapshot-witness-runtime.test.ts`: poisoned, cut ' +
       'before, between and after two calls, and a self-check). Covered by a mission replay whose fires officer calls'
+  ),
+  ...rows(
+    'runtime.tunnelsSeen',
+    'the tunnel routes a collapse objective has seen identified (GH-3374), read by the objective line alone: no witness world has a collapse objective. Its save and restore ' +
+      'are proved in the sim package (`mission.test.ts`, "the tunnel count"). Covered by a mission replay that identifies a route'
   ),
 ];
 

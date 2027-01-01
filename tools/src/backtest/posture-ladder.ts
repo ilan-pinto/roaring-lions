@@ -202,11 +202,6 @@ const LADDER_ISSUE = 'GH-3091';
  */
 const LADDER_RULING = 'lead, 27 Dec 2026 ("Accept them")';
 /**
- * The lead's second ruling of 27 Dec 2026 (GH-3091), on four plans that win every seed on dev and each lose one game in 30
- * on the save-epoch-11 tree. It covers those eight cells only.
- */
-const EPOCH_11_RULING = 'lead, 27 Dec 2026 ("Accept them"), on the four plans read on the save-epoch-11 tree';
-/**
  * Every reading below was taken on the save-epoch-11 tree on 27 Dec 2026, at both depths: CI's 8 seeds and the nightly's 30
  * (the rules, the fog and the player's breach read the same, line for line). `nightly` entries miss seeds CI does not play. A
  * monotone cell can fail at CI's depth while each posture wins its 8: the ladder holds CI's 8 Easier and Harder seeds against
@@ -219,73 +214,19 @@ const EPOCH_11_RULING = 'lead, 27 Dec 2026 ("Accept them"), on the four plans re
  * now: Standard wins all 30 seeds there, so CI's 8 against 30 is monotone.
  *
  * The epoch-11 rules also turned four plans red at the nightly's depth that dev wins on every seed. The lead accepted them on
- * 27 Dec 2026 (`EPOCH_11_RULING`); their eight entries are below.
+ * 27 Dec 2026; their eight entries are gone since GH-3293.
+ *
+ * GH-3293 (30 Dec 2026, both depths read again): squads on foot keep clear of each other, and nineteen of the 23 entries went, each because its
+ * cell now passes. The four that stay lose as many games as the lead accepted or fewer, all at the nightly's depth and three on another seed than
+ * before; Khan Rafid IV keeps 16 and wins 14 (the seeds below are today's). No figure was loosened and no cell was added.
  *
  * A cell is parked AT its recorded figure (`accepted`, GH-3220), not at any: one that reads worse is red.
  */
 export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
-  // Act IV (v0.135.0), Jurf Nadi III and IV.
-  { plan: 'jurf_nadi_3_clearance', variant: 'easier', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 28 }, measured: '28/30, missed 8, 9 (defeat)' },
-  { plan: 'jurf_nadi_3_clearance', variant: 'easier', check: 'monotone', depth: 'nightly', accepted: { nightly: { easier: 28, standard: 30, harder: 29 } }, measured: 'Easier 28/30, Standard 30/30, Harder 29/30' },
-  { plan: 'jurf_nadi_3_clearance', variant: 'easier+relief', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 9 (defeat)' },
-  { plan: 'jurf_nadi_3_clearance', variant: 'easier+relief', check: 'monotone', depth: 'nightly', accepted: { nightly: { easier: 29, standard: 30, harder: 29 } }, measured: 'Easier 29/30, Standard 30/30, Harder 29/30' },
-  { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 27 (defeat)' },
-  { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 9 (defeat)' },
-  // Wadi Halam I, Harder: it misses seed 7, one CI plays.
-  { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', depth: 'both', accepted: { ci: 7, nightly: 29 }, measured: '29/30, missed 7 (defeat)' },
-  // GH-3091: the four of the nine cells the lead accepted on 27 Dec 2026 that still fail. All pass CI's eight seeds.
-  ...(
-    [
-      ['bir_tarsha_2_foothold', 'easier', 'all-seeds', 29, '29/30, missed 16 (defeat)'],
-      ['bir_tarsha_2_foothold', 'easier', 'monotone', { easier: 29, standard: 30, harder: 29 }, 'Easier 29/30, Standard 30/30, Harder 29/30'],
-      ['bir_tarsha_2_foothold', 'harder', 'all-seeds', 29, '29/30, missed 18 (defeat)'],
-      ['khan_rafid_4_clearance', 'harder', 'all-seeds', 28, '28/30, missed 14, 16 (defeat)'],
-    ] as const
-  ).map(([plan, variant, check, nightly, measured]): PostureExemption => ({ plan, variant, check, depth: 'nightly', accepted: { nightly }, measured, issue: LADDER_ISSUE, ruling: LADDER_RULING })),
-  // GH-3091, save epoch 11: four plans that win all 30 seeds on dev of 26 Dec 2026 and lose one game in 30 on this tree, each in one posture and none
-  // on Standard: Umm Zeitoun III at Easier (seed 25), Bir Tarsha III and Jurf Nadi II at Easier with the relief (13, 20), Wadi Halam V at Harder (18, with
-  // the issued force and the bought one). Three of them then read Easier below Standard. All pass CI's eight seeds. Which joined rule cost each seed was
-  // not read: the tree joins 25 slices, and a 30-seed run of one is ten minutes.
-  ...(
-    [
-      ['umm_zeitoun_3_clearance', 'easier', 'all-seeds', 29, '29/30, missed 25 (defeat)'],
-      ['umm_zeitoun_3_clearance', 'easier', 'monotone', { easier: 29, standard: 30, harder: 30 }, 'Easier 29/30, Standard 30/30, Harder 30/30'],
-      ['bir_tarsha_3_clearance', 'easier+relief', 'all-seeds', 29, '29/30, missed 13 (defeat)'],
-      ['bir_tarsha_3_clearance', 'easier+relief', 'monotone', { easier: 29, standard: 30, harder: 30 }, 'Easier 29/30, Standard 30/30, Harder 30/30'],
-      ['jurf_nadi_2_foothold', 'easier+relief', 'all-seeds', 29, '29/30, missed 20 (defeat)'],
-      ['jurf_nadi_2_foothold', 'easier+relief', 'monotone', { easier: 29, standard: 30, harder: 30 }, 'Easier 29/30, Standard 30/30, Harder 30/30'],
-      ['wadi_halam_5_depot', 'harder', 'all-seeds', 29, '29/30, missed 18 (defeat)'],
-      ['wadi_halam_5_depot (bought)', 'harder', 'all-seeds', 29, '29/30, missed 18 (defeat)'],
-    ] as const
-  ).map(([plan, variant, check, nightly, measured]): PostureExemption => ({ plan, variant, check, depth: 'nightly', accepted: { nightly }, measured, issue: LADDER_ISSUE, ruling: EPOCH_11_RULING })),
-  // GH-73 (B3): Jurf Nadi II's barrier-line plan loses its named Standard seed 19 (`BARRIER_LINE_LOSS_EXEMPT`), so Standard 29/30 is under
-  // Harder's rate at either depth (8/8 at CI's, 30/30 at the nightly's).
-  ...(['easier', 'easier+relief'] as const).map(
-    (variant): PostureExemption => ({
-      plan: 'jurf_nadi_2_foothold (barrier line)',
-      variant,
-      check: 'monotone',
-      depth: 'both',
-      accepted: { ci: { easier: 8, standard: 29, harder: 8 }, nightly: { easier: 30, standard: 29, harder: 30 } },
-      measured: 'CI: Easier 8/8, Standard 29/30, Harder 8/8; nightly: Easier 30/30, Standard 29/30, Harder 30/30',
-      issue: 'GH-2857',
-      ruling: "the factory manager's ruling of 21 Dec 2026 (the four-tile line, seed 19 named)",
-    })
-  ),
-  // Save epoch 11: Jurf Nadi IV loses its pinned Standard seed 15 (`SWEEP_PINNED_MISSES`, with the cause), so Standard 29/30 is under Harder's 8/8
-  // at CI's depth. At the nightly's Harder wins 29/30 and the cell is monotone, so the entry holds for CI only.
-  ...(['easier', 'easier+relief'] as const).map(
-    (variant): PostureExemption => ({
-      plan: 'jurf_nadi_4_subterranean',
-      variant,
-      check: 'monotone',
-      depth: 'ci',
-      accepted: { ci: { easier: 8, standard: 29, harder: 8 } },
-      measured: 'Easier 8/8, Standard 29/30, Harder 8/8',
-      issue: 'GH-3158',
-      ruling: "the factory manager, 25 Dec 2026 (seed 15 named: an approved rule working as meant)",
-    })
-  ),
+  { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 17 (defeat)' },
+  { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 24 (defeat)' },
+  { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 18 (defeat)' },
+  { plan: 'khan_rafid_4_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 16 (defeat)', issue: LADDER_ISSUE, ruling: LADDER_RULING },
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;

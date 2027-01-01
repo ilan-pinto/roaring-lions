@@ -57,19 +57,33 @@ import { DECOR_MARSH, DECOR_RIDGE, DECOR_ROAD, hexToUnit, levelAt, pushPolygon, 
 import {
   buildTerrainSurface,
   hasWall,
+  HUMP_FLANK_ROW_SHARES,
+  HUMP_SUBDIVISIONS,
+  humpAt,
+  humpFlankAt,
+  humpNormal,
+  humpReachAt,
+  humpRiseAt,
+  humpRockAt,
   isTerrace,
   smoothLevel,
+  smoothLevelAndRise,
   smoothLightNormal,
   SURFACE_SUBDIVISIONS,
   type TerrainSurface,
 } from './surface';
-import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
+import { SCRUB_TIER_STRENGTH, surfaceWeightsAt, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
+import { landBakedColour, landBakeVaries, landSample, landSoilShare, LAND_EARTH_TONE, type LandField } from './land-field';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
-import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffTile, CLIFF_EARTH_ROCK, CLIFF_TOP_LIFT } from './cliff';
+import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffStones, pushCliffTile, CLIFF_EARTH_ROCK, CLIFF_TOP_LIFT } from './cliff';
+import { BEND_UNDER_SINK, bendVertices, pushRoundFloor } from './cliff-bend';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
+
+/** How far inside the map's own edge the sheet under a curved map's rock ends, in tiles. */
+const UNDERLAY_IN = 0.04;
 
 /** Alphas Pixi composites the two visible side faces at (`renderer.ts:1421`,
  *  `:1432`) -- different on purpose, so a ridge reads as mass rather than a
@@ -84,6 +98,8 @@ export const FACE_ALPHA_SOUTH = 0.85;
  *  no relief carries. `groundSurfaceMaterial`'s shade term is exactly 1.0
  *  here -- see `surface.ts`'s `SURFACE_SHADING_EXEMPTION`. */
 const UP_NORMAL: readonly [number, number, number] = [0, 1, 0];
+const EAST_NORMAL: readonly [number, number, number] = [1, 0, 0];
+const SOUTH_NORMAL: readonly [number, number, number] = [0, 0, 1];
 
 /** How strongly each cover tier samples the scrub albedo. Owned by
  *  `control-map.ts` now (`tileSurface`'s only reader) -- re-exported here so
@@ -279,6 +295,10 @@ export function groundTileEmitter(
   const faceSouthHex = quantise(composite(background, tones.rock, FACE_ALPHA_SOUTH), quantisePalette(tones));
   const faceEastColor = hexToUnit(faceEastHex);
   const faceSouthColor = hexToUnit(faceSouthHex);
+  // GH-3325: on the coastal plain the map's own east and south edge, where the tile is open ground, is the sand's
+  // tone and not the rock's: a rock-toned band the length of the map read as a second ridge.
+  const edgeEastColor = tones.landFields === true ? hexToUnit(quantise(composite(background, tones.open, FACE_ALPHA_EAST), quantisePalette(tones))) : faceEastColor;
+  const edgeSouthColor = tones.landFields === true ? hexToUnit(quantise(composite(background, tones.open, FACE_ALPHA_SOUTH), quantisePalette(tones))) : faceSouthColor;
 
   // GH-3187, cut cliffs: null on every build but one whose input carries `cliffs`, and then only the cliff tiles take the
   // branch below. Every tone is the theme's own rock, lit rock or earth; the faces take the scene's light from their own normals.
@@ -304,6 +324,8 @@ export function groundTileEmitter(
           earth: hexToUnit(quantise(composite(tones.earth, tones.rock, CLIFF_EARTH_ROCK), quantisePalette(tones))),
           // A bay's floor: fallen rock over the earth it lies in.
           scree: hexToUnit(quantise(composite(tones.spoil, tones.rock, 0.6), quantisePalette(tones))),
+          // A worn bank's bay floor: the open ground's own tone (`shoreOpen` below is the same).
+          floor: hexToUnit(quantise(composite(background, tones.open, 1), quantisePalette(tones))),
         };
 
   // The marsh's ragged shoreline (`shoreline.ts`): only a theme that has a
@@ -368,6 +390,82 @@ export function groundTileEmitter(
     }
   };
 
+  /** The lowest ground round each corner (`pushUnderlay`): four tiles meet at one, and it is worked out once. */
+  const lowest = new Map<number, number>();
+  /**
+   * GH-3187, where the rock's outline curves: rock's own tone under the rock, a little below the ground. Two blocks that met along
+   * one straight line meet along two slightly different ones once each is bent by its own corners, and through a slit a
+   * tenth of a pixel wide the camera saw the dark behind the map.
+   */
+  const pushUnderlay = (x: number, y: number, color: [number, number, number]): void => {
+    // The lowest rock that meets at a corner. Open ground can stand higher than the rock beside it, and there the piece came
+    // out on top of the rock: a dark patch on Umm Zeitoun's north edge.
+    const rock = (px: number, pz: number): number => {
+      let top = Infinity;
+      for (const [rx, ry] of [[px - 1, pz - 1], [px, pz - 1], [px - 1, pz], [px, pz]] as const) if (ridgeAt(rx, ry)) top = Math.min(top, levelAt(input, rx, ry));
+      return top;
+    };
+    // Each corner lies under the lowest ground within a tile of it. So no part of the piece stands over the curving ground,
+    // and two tiles side by side agree on their corners and leave no step.
+    const at = (px: number, pz: number): [number, number, number] => {
+      const corner = pz * (width + 1) + px;
+      let low = lowest.get(corner);
+      if (low === undefined) {
+        low = rock(px, pz);
+        for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) low = Math.min(low, smoothLevel(surface, px + i / 2, pz + j / 2));
+        lowest.set(corner, low);
+      }
+      // On the map's own edge the piece ends a hand inside the wall, or its rim is drawn on the wall's face: a pale line.
+      const inside = (v: number, size: number): number => Math.max(UNDERLAY_IN, Math.min(size - UNDERLAY_IN, v));
+      return [inside(px, width), low * WORLD_PER_LEVEL - 2 * BEND_UNDER_SINK, inside(pz, height)];
+    };
+    pushQuad(at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1), color, false);
+    // The camera looks north-west and down. Where the piece ends on those two sides the open ground beyond lies higher, and a
+    // sight line through a slit ran out between the two: a lip from the piece's edge up to that ground closes it. It ends a
+    // hand under the ground where the ground dips between the tile's corners, and at the rock's top edge at the highest, so it never stands over either.
+    for (const [ox, oy, a, b] of [[x, y - 1, [x, y], [x + 1, y]], [x - 1, y, [x, y + 1], [x, y]]] as const) {
+      if (ox < 0 || oy < 0 || ridgeAt(ox, oy)) continue;
+      const ga = smoothLevel(surface, a[0], a[1]);
+      const gb = smoothLevel(surface, b[0], b[1]);
+      let dip = 0;
+      for (const f of [0.25, 0.5, 0.75]) dip = Math.max(dip, ga + (gb - ga) * f - smoothLevel(surface, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f));
+      const [la, lb] = [at(a[0], a[1]), at(b[0], b[1])];
+      pushQuad(la, lb, [lb[0], Math.min((gb - dip) * WORLD_PER_LEVEL, rock(b[0], b[1]) * WORLD_PER_LEVEL), lb[2]], [la[0], Math.min((ga - dip) * WORLD_PER_LEVEL, rock(a[0], a[1]) * WORLD_PER_LEVEL), la[2]], color, false);
+    }
+  };
+
+  // GH-3325: the land field's soil and dust, laid into the top's vertex colours where the program does not read the field.
+  const bake = input.landBake ?? null;
+  const soilTone = hexToUnit(tones.earth);
+  const dustTone = tones.landDust === undefined ? soilTone : hexToUnit(tones.landDust);
+  const soilStrength = tones.earthStrength ?? LAND_EARTH_TONE;
+  const dustStrength = tones.landDust === undefined ? 0 : (tones.landDustStrength ?? 0);
+  /** The soil's share and the dust's at a point of tile `(x, y)`'s top. The soil is gated by the open-ground weight, as
+   *  High gates it (`rlSoilWide = rlW0 * rlAtLand.r`), so a grove or cover tile shades off it. The weight is read inside
+   *  the tile: a vertex on the edge of a blocked tile takes its own side. */
+  const sharesIn =
+    (x: number, y: number) =>
+    (px: number, pz: number): [number, number] => {
+      const [r, g] = landSample(bake as LandField, width, height, px, pz);
+      let soil = landSoilShare(r, soilStrength);
+      if (soil > 0) {
+        soil *= surfaceWeightsAt(input, Math.min(Math.max(px, x + 0.001), x + 0.999), Math.min(Math.max(pz, y + 0.001), y + 0.999)).open;
+      }
+      return [soil, dustStrength * g];
+    };
+  /** Recolours the top's vertices from `first` on. */
+  const bakeTop = (target: TileSink, first: number, shares: (px: number, pz: number) => [number, number]): void => {
+    const { positions, colors } = target;
+    for (let v = first; v < positions.length / 3; v++) {
+      const o = v * 3;
+      const [soil, dust] = shares(positions[o] as number, positions[o + 2] as number);
+      const c = landBakedColour([colors[o] as number, colors[o + 1] as number, colors[o + 2] as number], soilTone, soil, dustTone, dust);
+      colors[o] = c[0];
+      colors[o + 1] = c[1];
+      colors[o + 2] = c[2];
+    }
+  };
+
   return (target: TileSink, x: number, y: number): void => {
     sink = target;
     const { positions, colors, indices } = target;
@@ -385,11 +483,37 @@ export function groundTileEmitter(
       cliffShared !== null && input.decor !== null && input.decor[ti] === DECOR_RIDGE ? cliffShared.top : hexToUnit(tileBaseToneHex(input, tones, ti, background));
 
     if (cliff !== null && cliffShared !== null && cliff.mask[ti] !== 0) {
+      const from = positions.length / 3;
       pushCliffTile(target, cliff, x, y, cliffShared);
+      pushCliffStones(target, cliff, input, x, y, cliffShared);
+      if (cliff.round !== null) {
+        // GH-3187: the rock's outline curves, and the open ground runs in to its foot.
+        if (cliff.round.live[ti] !== 0) bendVertices(target, from, cliff.round, surface);
+        pushUnderlay(x, y, cliffShared.tread);
+        pushRoundFloor(target, cliff.round, cliff.mask, surface, x, y, shoreOpen, WALL_ALBEDO_TOP);
+      }
       return;
     }
 
-    if (crownEdge !== null && cliffShared !== null && crownEdge[ti] !== 0) {
+    const baked = bake !== null && input.blocked[ti] === 0;
+    const firstTopVertex = positions.length / 3;
+
+    if (cliffShared !== null && humpAt(surface, x, y)) {
+      // GH-3187: a hump is earth low down and rock toward its crest (`humpRockAt`), on the open ground's tone. Where it ends
+      // against a smooth summit it takes that summit's wandering edge too, so no tone line runs where the two meet.
+      const rockColor = cliffShared.top;
+      pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor, (px, pz) =>
+        mixTones(shoreOpen, rockColor, Math.max(humpRockAt(surface, px, pz), crownEdge !== null ? crownRockWeightAt(input, surface, px, pz, false) : 0))
+      );
+    } else if (cliffShared !== null && humpFlankAt(surface, x, y)) {
+      // The open tile a hump's flank runs into: its own tone, and the hump's rock wherever the flank has risen that far
+      // (`humpRockAt`; almost nowhere outside the ridge's own tile), and a smooth summit's wandering edge where one is near.
+      const rockColor = cliffShared.top;
+      const nearCrown = crownEdge !== null && crownEdge[ti] !== 0;
+      pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor, (px, pz) =>
+        mixTones(toneColor, rockColor, Math.max(humpRockAt(surface, px, pz), nearCrown ? crownRockWeightAt(input, surface, px, pz, false) : 0))
+      );
+    } else if (crownEdge !== null && cliffShared !== null && crownEdge[ti] !== 0) {
       // GH-3187, cut cliffs: a smooth rock summit and the ground round it, the two tones mixed at each vertex so the
       // rock's edge wanders across the tile line (`crownRockWeightAt`). A summit tile mixes from the open ground's tone, a
       // ground tile from its own.
@@ -421,9 +545,20 @@ export function groundTileEmitter(
       // the DEFAULT sandbox map, would otherwise greet a player with
       // untextured palette ground while `qarn_hadid` and `tel_marum` were
       // sand.
-      pushQuad([x, topY, y], [x + 1, topY, y], [x + 1, topY, y + 1], [x, topY, y + 1], toneColor, false);
+      // GH-3325: a flat tile the baked soil or dust changes across is cut as a smooth one is; every other keeps its quad.
+      if (baked && !isTerrace(surface, x, y) && landBakeVaries(sharesIn(x, y), x, y, SURFACE_SUBDIVISIONS)) {
+        pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor);
+      } else {
+        pushQuad([x, topY, y], [x + 1, topY, y], [x + 1, topY, y + 1], [x, topY, y + 1], toneColor, false);
+      }
+      // Before the stones and the sheet under the rock, which are rock and take no soil.
+      if (baked) bakeTop(target, firstTopVertex, sharesIn(x, y));
+      // THE WORN BANK: the line of low stones along a rock tile's side that has no drop (`pushCliffStones`).
+      if (cliff !== null && cliffShared !== null) pushCliffStones(target, cliff, input, x, y, cliffShared);
+      if (cliff !== null && cliff.round !== null && cliffShared !== null && ridgeAt(x, y)) pushUnderlay(x, y, cliffShared.tread);
     } else {
       pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor);
+      if (baked) bakeTop(target, firstTopVertex, sharesIn(x, y));
     }
 
     if (surface.flat) {
@@ -440,6 +575,9 @@ export function groundTileEmitter(
     // whether either exists; `scatter.ts`'s slope dressing reads the same
     // one, so a strata band can never float over a hillside with no wall
     // beneath it.
+    // GH-3389: at the map's own edge a cut block's side is the cut's stone, lit as the upright face it is (`pushCliffTile`).
+    // Where the outline curves, the plain rock between two blocks is drawn the same, or the wall is a row of odd panels.
+    const edgeStone = cliffShared !== null && cliff !== null && cliff.round !== null ? cliffShared.face : null;
     if (hasWall(surface, x, y, 0)) {
       pushWall(
         positions,
@@ -452,8 +590,9 @@ export function groundTileEmitter(
         x,
         y,
         0,
-        faceEastColor,
-        ridgeAt(x, y) || ridgeAt(x + 1, y) ? 1 : 0
+        x < input.width - 1 ? faceEastColor : !ridgeAt(x, y) ? edgeEastColor : edgeStone ?? faceEastColor,
+        ridgeAt(x, y) || ridgeAt(x + 1, y) ? 1 : 0,
+        edgeStone !== null && x === input.width - 1 && ridgeAt(x, y) ? EAST_NORMAL : UP_NORMAL
       );
     }
     if (hasWall(surface, x, y, 1)) {
@@ -468,8 +607,9 @@ export function groundTileEmitter(
         x,
         y,
         1,
-        faceSouthColor,
-        ridgeAt(x, y) || ridgeAt(x, y + 1) ? 1 : 0
+        y < input.height - 1 ? faceSouthColor : !ridgeAt(x, y) ? edgeSouthColor : edgeStone ?? faceSouthColor,
+        ridgeAt(x, y) || ridgeAt(x, y + 1) ? 1 : 0,
+        edgeStone !== null && y === input.height - 1 && ridgeAt(x, y) ? SOUTH_NORMAL : UP_NORMAL
       );
     }
   };
@@ -494,6 +634,21 @@ export function groundTileEmitter(
  * which is what makes that possible at all -- averaging faces needs shared
  * vertices.
  */
+/**
+ * How far from a hump's line row `k` of the vertices of the open tile beside it stands (1 is the row next to the line), where
+ * the flank reaches `reach` tiles out: `HUMP_FLANK_ROW_SHARES` of the reach, the third row ON the flank's foot.
+ */
+function flankRowOut(reach: number, k: number): number {
+  return reach * (HUMP_FLANK_ROW_SHARES[k - 1] as number);
+}
+
+/** How far out from a hump's line through `(lx, lz)` the flank's foot stands, going `(dx, dz)` (a unit step along an axis):
+ *  the reach read where the foot is, not on the line, to one step of the fixed point (the two differ by 1 cm at the most). */
+function flankFootOut(lx: number, lz: number, dx: number, dz: number): number {
+  const first = humpReachAt(lx, lz);
+  return humpReachAt(lx + dx * first, lz + dz * first);
+}
+
 function pushSmoothTile(
   positions: number[],
   colors: number[],
@@ -507,22 +662,79 @@ function pushSmoothTile(
   color: readonly [number, number, number],
   colorAt?: (px: number, pz: number) => readonly [number, number, number]
 ): void {
-  const n = SURFACE_SUBDIVISIONS;
+  // GH-3187: a one-tile ridge's hump, and the open tile its flank runs into, are drawn finer (`HUMP_SUBDIVISIONS`) and light
+  // with the rise's own tilt (`humpNormal`); the field's light normal knows nothing of it.
+  const hump = humpAt(surface, x, y);
+  const flank = !hump && humpFlankAt(surface, x, y);
+  const fine = hump || flank;
+  const fineAt = (tx: number, ty: number): boolean => humpAt(surface, tx, ty) || humpFlankAt(surface, tx, ty);
+  const n = fine ? HUMP_SUBDIVISIONS : SURFACE_SUBDIVISIONS;
   const base = positions.length / 3;
+  // A tile beyond the flank draws the edge it shares with this one in `SURFACE_SUBDIVISIONS` straight pieces. This tile's
+  // in-between vertices are put ON those pieces, or the two meshes would part by the curve's sagitta.
+  const step = HUMP_SUBDIVISIONS / SURFACE_SUBDIVISIONS;
+  const plainWest = fine && !fineAt(x - 1, y);
+  const plainEast = fine && !fineAt(x + 1, y);
+  const plainNorth = fine && !fineAt(x, y - 1);
+  const plainSouth = fine && !fineAt(x, y + 1);
+  // The flank's foot wanders (`humpReachAt`), and a grid of even pieces would draw it on the nearest eighth of a tile. So in
+  // the open tile beside a hump the three rows of vertices next to the hump's line are moved: `HUMP_FLANK_ROW_SHARES` of the
+  // reach there, the third ON the foot. A vertex on one of the tile's own lines stays put, but for one on a line shared
+  // with another flank tile that has the hump on the same side: both tiles then move it alike, and their shared edge stays
+  // one line.
+  const humpWest = flank && humpAt(surface, x - 1, y);
+  const humpEast = flank && humpAt(surface, x + 1, y);
+  const humpNorth = flank && humpAt(surface, x, y - 1);
+  const humpSouth = flank && humpAt(surface, x, y + 1);
+  const sameWest = (ty: number): boolean => humpFlankAt(surface, x, ty) && humpAt(surface, x - 1, ty);
+  const sameEast = (ty: number): boolean => humpFlankAt(surface, x, ty) && humpAt(surface, x + 1, ty);
+  const sameNorth = (tx: number): boolean => humpFlankAt(surface, tx, y) && humpAt(surface, tx, y - 1);
+  const sameSouth = (tx: number): boolean => humpFlankAt(surface, tx, y) && humpAt(surface, tx, y + 1);
+  const half = n / 2;
   for (let j = 0; j <= n; j++) {
-    const pz = y + j / n;
     for (let i = 0; i <= n; i++) {
-      const px = x + i / n;
-      positions.push(px, smoothLevel(surface, px, pz) * WORLD_PER_LEVEL, pz);
+      let px = x + i / n;
+      let pz = y + j / n;
+      if (flank) {
+        // Along x: free inside the tile, and on a north or south line only where the tile beyond it moves it alike.
+        const west = i > 0 && i < half && humpWest && (j === 0 ? sameWest(y - 1) : j === n ? sameWest(y + 1) : true);
+        const east = i > half && i < n && humpEast && (j === 0 ? sameEast(y - 1) : j === n ? sameEast(y + 1) : true);
+        if (west) px = x + flankRowOut(flankFootOut(x, pz, 1, 0), i);
+        else if (east) px = x + 1 - flankRowOut(flankFootOut(x + 1, pz, -1, 0), n - i);
+        const north = j > 0 && j < half && humpNorth && (i === 0 ? sameNorth(x - 1) : i === n ? sameNorth(x + 1) : true);
+        const south = j > half && j < n && humpSouth && (i === 0 ? sameSouth(x - 1) : i === n ? sameSouth(x + 1) : true);
+        if (north) pz = y + flankRowOut(flankFootOut(px, y, 0, 1), j);
+        else if (south) pz = y + 1 - flankRowOut(flankFootOut(px, y + 1, 0, -1), n - j);
+      }
+      let level: number;
+      let rise = -1;
+      if (((i === 0 && plainWest) || (i === n && plainEast)) && j % step !== 0) {
+        const lo = y + (j - (j % step)) / n;
+        const f = (j % step) / step;
+        level = smoothLevel(surface, px, lo) * (1 - f) + smoothLevel(surface, px, lo + step / n) * f;
+      } else if (((j === 0 && plainNorth) || (j === n && plainSouth)) && i % step !== 0) {
+        const lo = x + (i - (i % step)) / n;
+        const f = (i % step) / step;
+        level = smoothLevel(surface, lo, pz) * (1 - f) + smoothLevel(surface, lo + step / n, pz) * f;
+      } else {
+        [level, rise] = smoothLevelAndRise(surface, px, pz);
+      }
+      positions.push(px, level * WORLD_PER_LEVEL, pz);
       const c = colorAt ? colorAt(px, pz) : color;
       colors.push(c[0], c[1], c[2]);
-      const nrm = smoothLightNormal(surface, px, pz);
+      const nrm = fine ? humpNormal(surface, px, pz) : smoothLightNormal(surface, px, pz);
       normals.push(nrm[0], nrm[1], nrm[2]);
       // Every vertex an interpolated patch emits is a TOP: rock is the `^`
       // ridge and a ridge is a terrace that never reaches this function.
       wallAlbedo.push(WALL_ALBEDO_TOP);
-      // A (near-)horizontal surface: project straight down.
-      groundUv.push(px, pz);
+      // A (near-)horizontal surface: project straight down. A hump's flank is not one: its grain would be drawn out into
+      // streaks up a slope a few metres tall (run 15), so the projection leans by the rise, the same way on every flank, and
+      // is the plain one again wherever the hump has not risen. It leans AGAINST the rise: on the two flanks the camera sees
+      // (east and south, where the height falls as x or z grows) the image then runs `1 + slope` times as fast as on level
+      // ground and never stands still. Leaning with the rise it ran `1 - slope` times as fast there, which is 0 where the
+      // flank passes 45 degrees: the thin parallel lines up the face in run 16.
+      const lean = fine ? (rise < 0 ? humpRiseAt(surface, px, pz) : rise) * WORLD_PER_LEVEL : 0;
+      groundUv.push(px - lean, pz - lean);
     }
   }
   // Same rotational order and the same winding the flat tile top above uses:
@@ -558,7 +770,7 @@ function pushSmoothTile(
  * walled against degenerates to a zero-height segment rather than inverting
  * the quad and flipping its winding.
  *
- * Wall vertices carry the UP normal deliberately, not the face's own
+ * Wall vertices carry the UP normal deliberately (but for rock at the edge of a map with curved cliffs), not the face's own
  * outward one: the shade term is exactly 1.0 there, so the shading half of
  * the palette exemption stays scoped to sloped open ground and a wall keeps
  * the authored `FACE_ALPHA_EAST`/`SOUTH` composite it has always had. A
@@ -577,7 +789,8 @@ function pushWall(
   y: number,
   axis: 0 | 1,
   color: readonly [number, number, number],
-  rock: number
+  rock: number,
+  normal: readonly [number, number, number]
 ): void {
   const nx = axis === 0 ? x + 1 : x;
   const ny = axis === 0 ? y : y + 1;
@@ -651,7 +864,7 @@ function pushWall(
     }
     for (let i = 0; i < 4; i++) {
       colors.push(color[0], color[1], color[2]);
-      normals.push(UP_NORMAL[0], UP_NORMAL[1], UP_NORMAL[2]);
+      normals.push(normal[0], normal[1], normal[2]);
     }
     // A wall is bedrock or it is nothing. Not sand, not scrub, not an orchard
     // floor: every OTHER surface lies ON ground, and a wall is the cut

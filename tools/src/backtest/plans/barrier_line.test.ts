@@ -51,8 +51,8 @@ describe('barrierLineVerdict', () => {
     expect(v.failures[0]).toContain('seed 19 is exempt as a loss but won');
   });
 
-  it('the shipped exemptions are Jurf Nadi II seed 19, and nothing else', () => {
-    expect(BARRIER_LINE_LOSS_EXEMPT).toEqual({ jurf_nadi_2_foothold: [19] });
+  it('no line plan is allowed a loss (Jurf Nadi II seed 19 was, until GH-3293)', () => {
+    expect(BARRIER_LINE_LOSS_EXEMPT).toEqual({});
   });
 
   it('GH-73 B4: the later lines build each newly offered type, in a mission that offers it, and never the berm', () => {

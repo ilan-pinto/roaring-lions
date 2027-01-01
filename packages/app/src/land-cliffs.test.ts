@@ -10,7 +10,8 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson } from '@lions/data';
-import { maps } from './land-before.fixture';
+import { maps as unmarked } from './land-before.fixture';
+import { maps as shipped } from '@lions/data/content';
 import type { TerrainTones } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
 import {
@@ -36,6 +37,8 @@ import {
   type DecorPlacement,
   type TerrainInput,
 } from '@lions/render/terrain';
+import layouts from './land-cliffs.layouts.json';
+import { openSightLines } from './land-sight.fixture';
 import { landTonesFor } from './renderer-options';
 
 /** A measurement line, printed only when `LAND_NOTES` is set: the numbers a report quotes, kept out of an ordinary run. */
@@ -48,9 +51,16 @@ const BG = paletteColor('shadow.1');
 /** One elevation level in world units (`WORLD_PER_LEVEL`), restated: 0.7655 m at 3 m a tile. */
 const LEVEL = 0.255155;
 
+/**
+ * The straight cut's specimens. Every number below was measured on these layouts. Tel Marum I and III were later redrawn to
+ * sweep in curves and are drawn curved (`land.outline`, held by `land-round.test.ts`), so here they keep the tiles they had:
+ * the straight cut they are drawn with in this file is still what a map without that key gets.
+ */
+const maps = { ...unmarked, tel_marum_1: { ...unmarked.tel_marum_1, ...layouts.tel_marum_1 }, tel_marum_3: { ...unmarked.tel_marum_3, ...layouts.tel_marum_3 } } as typeof unmarked;
+
 /** The terrain as the renderer composes it. `land`: the block written into the map's file. */
-function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP, quality: 'high' | 'medium' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
-  const parsed = parseMap(land === undefined ? (maps[id] as MapJson) : { ...(maps[id] as MapJson), land });
+function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP, quality: 'high' | 'medium' | 'low' = 'high', from: Record<string, MapJson> = maps): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
+  const parsed = parseMap(land === undefined ? (from[id] as MapJson) : { ...(from[id] as MapJson), land });
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();
@@ -1480,43 +1490,72 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
     expect(cliffs.decor.length).toBeLessThanOrEqual(today.decor.length * 1.2);
   });
 
-  it('the small objects alone stay out of the shadow pass: nothing taller than 0.5 m, and no scrub, tree or boulder among them', () => {
+  it('Tel Marum II: all 193 bushes under a metre are small and none of the 157 a metre and more, 350 bushes (353 before its rock curved)', () => {
+    // The trim RL Old Mac timed: 173 bushes more than the 23 of the rims leave the sun's map and the AO pre-pass.
+    // The map as it ships, with its own whole land block (not the recorded map from before the land, with a block put on).
+    const bushes = compose(undefined, 'tel_marum_2' as MapId, 'high', shipped as Record<string, MapJson>).decor.filter((p) => p.family === 'bush');
+    expect(bushes.length).toBe(350);
+    expect(bushes.filter((p) => 0.9 * p.scale < 1).length).toBe(193);
+    expect(bushes.filter((p) => p.small === true).length).toBe(193);
+    for (const p of bushes) expect(p.small === true, `bush ${(0.9 * p.scale).toFixed(2)} m`).toBe(0.9 * p.scale < 1);
+  });
+
+  it('the small objects alone stay out of the shadow pass: nothing a metre tall, and no oak scrub, tree or boulder among them', () => {
     // `small` is what keeps an object out of the sun's map and the AO pre-pass (`decor-mesh.ts`). No map draws one without the
     // block. Model heights at scale 1 as in the rim test above: grass 0.40 m, bush 0.90 m, rock 0.552 m; a fallen slab lies
     // flat, at scale 1 or under.
     expect(today.decor.filter((p) => p.small === true).length).toBe(0);
     const small = both.decor.filter((p) => p.small === true);
     const count: Record<string, number> = {};
+    let lowBushes = 0;
     for (const p of small) {
       count[p.family] = (count[p.family] ?? 0) + 1;
       expect(['grass', 'bush', 'rock', 'slab']).toContain(p.family);
       if (p.family === 'rock') expect(0.552 * p.scale).toBeLessThanOrEqual(0.34);
-      if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
+      // A bush: under a metre. On a rock top it is the rim's cushion, under half a metre.
+      if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThan(1);
+      if (p.family === 'bush' && both.input.blocked[Math.floor(p.z) * both.input.width + Math.floor(p.x)] === 0) lowBushes++;
+      else if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
       if (p.family === 'grass') expect(0.4 * p.scale).toBeLessThanOrEqual(0.5);
       if (p.family === 'slab') expect(p.scale).toBeLessThanOrEqual(1);
     }
     // The rim's tufts and stones and the fallen stone at the feet are all there: a hundred or more of each kind of thing.
-    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeGreaterThanOrEqual(100);
+    expect((count.grass ?? 0) + (count.bush ?? 0) - lowBushes).toBeGreaterThanOrEqual(100);
     expect((count.rock ?? 0) + (count.slab ?? 0)).toBeGreaterThanOrEqual(200);
     // And no more than the frame can pay for: 119 plants and 256 stones on this map since the rim's shares were cut (they
     // were 0.035 and 0.05, and the rim alone drew 361 objects here) and the fans of fallen stone made smaller.
-    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeLessThanOrEqual(135);
+    // The open ground's low bushes are counted apart: they were drawn before, and are only out of the sun's map now.
+    expect((count.grass ?? 0) + (count.bush ?? 0) - lowBushes).toBeLessThanOrEqual(135);
     expect((count.rock ?? 0) + (count.slab ?? 0)).toBeLessThanOrEqual(266);
-    // And what throws a shadow a player can see still throws it: every bush 0.9 m tall or more, every tree, every boulder,
-    // and every object of the open ground that today's map draws too.
+    // And what throws a shadow a player can see still throws it: every bush a metre tall or more (the model is 0.9 m at
+    // scale 1), every tree, every boulder, and every object of the open ground that today's map draws too. A bush under a
+    // metre throws none: on Tel Marum 95 of them, cushions of the plain and the lowest scrub.
     const todays = new Set(today.decor.map((p) => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`));
     let tallBushes = 0;
     let kept = 0;
     for (const p of both.decor) {
-      const tall = (p.family === 'bush' && p.scale >= 1) || p.family === 'boulder' || p.family === 'cedar' || p.family === 'old_olive';
+      const tall = (p.family === 'bush' && 0.9 * p.scale >= 1) || p.family === 'boulder' || p.family === 'cedar' || p.family === 'old_olive';
+      if (p.family === 'bush' && 0.9 * p.scale < 1) expect(p.small, `bush ${(0.9 * p.scale).toFixed(2)} m at ${p.x},${p.z}`).toBe(true);
       if (tall) expect(p.small, `${p.family} at ${p.x},${p.z}`).toBeUndefined();
-      if (p.family === 'bush' && p.scale >= 1) tallBushes++;
+      if (p.family === 'bush' && 0.9 * p.scale >= 1) tallBushes++;
       if (todays.has(`${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`)) {
         kept++;
-        expect(p.small, `today's ${p.family} at ${p.x},${p.z}`).toBeUndefined();
+        // Today's objects keep their shadow, but for a cover's bush under a metre, which follows the bushes' rule.
+        if (p.family === 'bush' && 0.9 * p.scale < 1) expect(p.small, `today's low bush at ${p.x},${p.z}`).toBe(true);
+        else expect(p.small, `today's ${p.family} at ${p.x},${p.z}`).toBeUndefined();
       }
     }
-    note(`[small tel_marum] ${small.length} small objects of ${both.decor.length}: ${JSON.stringify(count)}; ${tallBushes} bushes 0.9 m tall or more, ${kept} of today's objects`);
+    // The open ground's cushions (three to five bushes of 0.5 to 0.77 of the model, `clumps.ts`): every one is small, so
+    // none is drawn into the sun's map or the AO pre-pass. Oak scrub, a metre tall and more, still is.
+    let cushions = 0;
+    for (const p of both.decor) {
+      if (p.family !== 'bush' || p.scale > 0.77 + 1e-9 || todays.has(`${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`)) continue;
+      cushions++;
+      expect(p.small, `cushion at ${p.x},${p.z} scale ${p.scale}`).toBe(true);
+    }
+    note(`[small tel_marum] bushes of a cushion's size that are not today's ${cushions}, small bushes on open ground ${lowBushes}`);
+    expect(lowBushes).toBe(95);
+    note(`[small tel_marum] ${small.length} small objects of ${both.decor.length}: ${JSON.stringify(count)}; ${tallBushes} bushes a metre tall or more, ${lowBushes} small bushes on open ground, ${kept} of today's objects`);
     expect(tallBushes).toBeGreaterThanOrEqual(50);
     expect(kept).toBeGreaterThanOrEqual(300);
   });
@@ -1917,11 +1956,13 @@ describe('GH-3187 land on Medium and Low: less of the small growth, by the playe
   const medium = compose({ cliffs: 'blocks', plants: 'clumps' }, MAP, 'medium');
   const low = compose({ cliffs: 'blocks', plants: 'clumps' }, MAP, 'low');
   const known = new Set([...cliffs.decor, ...clumps.decor].map(key));
+  /** A small bush on open ground is a low bush of the plain (out of the sun's map, drawn on every preset), not the rim's. */
+  const onRock = (p: DecorPlacement): boolean => both.input.blocked[Math.floor(p.z) * both.input.width + Math.floor(p.x)] !== 0;
   /** The scrub against the walls: bushes that only a map with both keys draws, a metre tall or more. */
-  const scrubOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family === 'bush' && p.small !== true && !known.has(key(p)));
+  const scrubOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family === 'bush' && (p.small !== true || !onRock(p)) && !known.has(key(p)));
   /** What stands on the rims: every small plant, and the small stones of a gravel patch (0.25 of the model or under; a
    *  fallen stone is 0.3 or over). No `landform` here, so no shrub of a top's earth is among them. */
-  const rimOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'grass' || p.family === 'bush' || (p.family === 'rock' && p.scale <= 0.25 + 1e-9)));
+  const rimOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'grass' || (p.family === 'bush' && onRock(p)) || (p.family === 'rock' && p.scale <= 0.25 + 1e-9)));
   const fallenOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'slab' || (p.family === 'rock' && p.scale > 0.25 + 1e-9)));
 
   it('a map without the block is the same on every preset: no key, the same objects', () => {
@@ -1983,9 +2024,13 @@ const SIGHT_TILES = 700;
  * Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519, and so did the
  * groups of one to four. The frame's cost on tel_marum_2 and tel_marum_3 (RL Old Mac, 27 Dec: +1.87 and +2.36 ms against a
  * ceiling of +0.85) took the groups down to one to three, as many groups as before: 354 bushes, two thirds.
+ *
+ * tel_marum_2's 95 ridge tiles one tile wide are no longer cut walls but humps of the ground (`ridgeHumps`): the scrub at
+ * their feet is the hump's own (69 bushes, held in `land-humps.test.ts`) and is not counted here, which leaves 262 at the
+ * walls that are still cut. 331 in all, where 354 stood.
  */
 let scrubPlants = 0;
-const SCRUB_PLANTS = 354;
+const SCRUB_PLANTS = 262;
 
 /**
  * THE THREE FAULTS of the first cut of these cliffs: a long wall ruled along one plane, a side wall of
@@ -2227,7 +2272,10 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
         const near = cliffTile(ctx, x, y).near;
         for (let k = 0; k < 40; k++) {
           const s = (dx !== 0 ? y : x) + (k + 0.5) / 40;
-          const beyond = drawnAt(ny * width + nx, dx !== 0 ? line + out * 1e-4 : s, dx !== 0 ? s : line + out * 1e-4, false);
+          // A one-tile ridge drawn as a hump stands at the ground ON the line and climbs steeply from it (1.5 mm in the first
+          // 0.3 mm), so its ground is read a thousand times nearer the line than open ground's.
+          const reach = input.humps && input.humps.mask[ny * width + nx] !== 0 ? 1e-7 : 1e-4;
+          const beyond = drawnAt(ny * width + nx, dx !== 0 ? line + out * reach : s, dx !== 0 ? s : line + out * reach, false);
           if (beyond === null) continue;
           // On a far line only a floor is read: rock there stands over the ground, and the side of a leaning face is not
           // an edge of the tile.
@@ -2320,7 +2368,7 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     expect(collapsedThere).toBe(0);
   });
 
-  it('no sliver of a ledge: a ledge block under 0.3 m across is drawn at the tile\'s own top', () => {
+  it('no sliver of a ledge: a ledge block under 0.3 m across beside the top is drawn at the tile\'s own top', () => {
     // Every point of a 1/30-tile grid over the cut tiles belongs to the block whose seed is nearest. A LEDGE block's points
     // are gathered across tile lines, and its width is the least extent over twelve directions. The rule draws a ledge under
     // 0.4 m across as top; 0.3 m here leaves the grid's own error out.
@@ -2351,7 +2399,21 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
         }
       }
     }
+    // A block of the top, not a ledge and not floor: what a sliver is part of. One with none beside it stood alone at the
+    // top's height, a needle among lower ledges (GH-3187, 30 Dec); it keeps its own height.
+    const topAt = (px: number, pz: number, level: number): boolean => {
+      let best: { ledge: boolean; bay: boolean; top: number } | null = null;
+      let bd = Infinity;
+      const [tx, ty] = [Math.floor(px), Math.floor(pz)];
+      if (tx < 0 || ty < 0 || tx >= ctx.width || ty >= ctx.height || ctx.mask[ty * ctx.width + tx] === 0) return false;
+      for (const sd of cliffTile(ctx, tx, ty).near) {
+        const d = (sd.x - px) * (sd.x - px) + (sd.z - pz) * (sd.z - pz);
+        if (d < bd) [bd, best] = [d, sd];
+      }
+      return best !== null && !best.ledge && !best.bay && best.top === level;
+    };
     let slivers = 0;
+    let alone = 0;
     let low = 0;
     let points = 0;
     for (const cell of cells.values()) {
@@ -2370,12 +2432,18 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
       }
       if (least >= 0.3 * M || cell.xs.length < 4) continue;
       slivers++;
+      let under = 0;
+      let beside = 0;
       for (let i = 0; i < cell.xs.length; i++) {
         points++;
-        if (cliffHeightAt(ctx, cell.xs[i] as number, cell.zs[i] as number) < cell.top * LEVEL - 0.05 * M) low++;
+        const [px, pz] = [cell.xs[i] as number, cell.zs[i] as number];
+        if (cliffHeightAt(ctx, px, pz) < cell.top * LEVEL - 0.05 * M) under++;
+        for (let k = 0; k < 8; k++) if (topAt(px + 0.03 * Math.cos((k * Math.PI) / 4), pz + 0.03 * Math.sin((k * Math.PI) / 4), cell.top)) beside++;
       }
+      if (under > 0) alone++;
+      if (beside > 0) low += under;
     }
-    note(`[faults ${id}] ${cells.size} ledge blocks, ${slivers} under 0.3 m across; of their ${points} points ${low} stand under the top`);
+    note(`[faults ${id}] ${cells.size} ledge blocks, ${slivers} under 0.3 m across; ${alone} of them alone among lower ledges; of their ${points} points ${low} stand under the top beside them`);
     sliverBlocks += slivers;
     expect(low).toBe(0);
   });
@@ -2429,7 +2497,9 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     // are read along each wall line.
     const key = (p: DecorPlacement): string => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`;
     const known = new Set([...compose({ cliffs: 'blocks' }, id as MapId).decor, ...compose({ plants: 'clumps' }, id as MapId).decor].map(key));
-    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)));
+    // The scrub at the foot of a one-tile ridge's hump is not a wall's: `land-humps.test.ts` holds its groups.
+    // (It stands on the open tile beside the ridge, so it is told by its own mark, `DecorPlacement.foot`.)
+    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)) && p.foot !== true);
     const lines = new Map<string, number[]>();
     for (const p of scrub) {
       const tx = Math.floor(p.x);
@@ -2748,128 +2818,10 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
   });
 
   it('the camera sees no hole in the cut rock: every sight line through a cut tile meets something drawn, at zoom 2.2 on a 2x screen', () => {
-    // A software camera, its numbers literals: the game looks from the south-east at 30 degrees above the ground, so a point
-    // lands at (x - z) / sqrt 2 across and y cos 30 - (x + z) sin 30 / sqrt 2 up. 200 px a world unit is zoom 2.2 at a device
-    // pixel ratio of 2 (a tile is 45.25 px along that axis at zoom 1). Every triangle of the ground near a cut tile is filled
-    // into a coverage picture, grown by a `grace` so two triangles that share an edge leave no crack of their own; then
-    // every pixel inside the tile's own outline (its square, from the lowest ground beside it up to its top) must be covered.
-    // The ground is drawn two-sided, so any triangle on the sight line counts. A sight line through the rock that meets
-    // nothing shows the dark behind the map: the black wedge between two faces that lean by different amounts.
-    // Twice: with half a pixel's grace nothing is open (no hole a pixel wide), and with a twentieth of a pixel's, which also
-    // counts a crack under a pixel wide wherever a pixel's centre falls in it, a few stray pixels and no line of them.
-    const PX = 200;
-    const R = Math.SQRT1_2;
-    const UP_Y = 0.8660254;
-    const UP_XZ = 0.5 * Math.SQRT1_2;
-    const sx = (px: number, pz: number): number => (px - pz) * R * PX;
-    const sy = (px: number, py: number, pz: number): number => (py * UP_Y - (px + pz) * UP_XZ) * PX;
-    const Pg = ground.mesh.positions;
-    const Ig = ground.mesh.indices;
-    const look = (grace: number): { tiles: number; open: number; worst: number; where: string[] } => {
-    let tiles = 0;
-    let open = 0;
-    let worst = 0;
-    const where: string[] = [];
-    for (let t = 0; t < width * height; t++) {
-      if (ctx.mask[t] === 0) continue;
-      const x = t % width;
-      const y = Math.floor(t / width);
-      const topY = (elevation[t] as number) * LEVEL;
-      // A sight line leaves the tile going north-west and down: 1.73 along the ground for each unit it falls, 1.22 a tile axis.
-      const reach = Math.ceil(topY * 1.2248) + 1;
-      if (x < reach || y < reach || x + 2 >= width || y + 2 >= height) continue;
-      let low = elevation[t] as number;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) low = Math.min(low, elevation[(y + dy) * width + x + dx] as number);
-      const lowY = low * LEVEL;
-      // The outline: the square's four corners at the two heights. Its hull on the screen is a hexagon, taken as the union of
-      // the two diamonds and the four posts between them, which is what the half-plane test below walks.
-      const corners: [number, number][] = [];
-      for (const [cx, cz] of [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]] as [number, number][]) {
-        corners.push([sx(cx, cz), sy(cx, lowY, cz)], [sx(cx, cz), sy(cx, topY, cz)]);
-      }
-      // Hull by gift wrapping over eight points.
-      const hull: [number, number][] = [];
-      let at = corners.reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && b[1] < a[1]) ? b : a));
-      const first = at;
-      do {
-        hull.push(at);
-        let next = corners[0] as [number, number];
-        for (const q of corners) {
-          if (next === at) { next = q; continue; }
-          const cross = (next[0] - at[0]) * (q[1] - at[1]) - (next[1] - at[1]) * (q[0] - at[0]);
-          if (cross < -1e-9 || (Math.abs(cross) <= 1e-9 && Math.hypot(q[0] - at[0], q[1] - at[1]) > Math.hypot(next[0] - at[0], next[1] - at[1]))) next = q;
-        }
-        at = next;
-      } while (at !== first && hull.length < 9);
-      const x0 = Math.floor(Math.min(...hull.map((p) => p[0])));
-      const x1 = Math.ceil(Math.max(...hull.map((p) => p[0])));
-      const y0 = Math.floor(Math.min(...hull.map((p) => p[1])));
-      const y1 = Math.ceil(Math.max(...hull.map((p) => p[1])));
-      const w = x1 - x0;
-      const h = y1 - y0;
-      const cover = new Uint8Array(w * h);
-      for (let ny = y - reach; ny <= y + 2; ny++) {
-        for (let nx = x - reach; nx <= x + 2; nx++) {
-          const n = ny * width + nx;
-          for (let k = ground.indexStart[n] as number; k < (ground.indexStart[n + 1] as number); k += 3) {
-            const a = Ig[k] as number;
-            const b = Ig[k + 1] as number;
-            const c = Ig[k + 2] as number;
-            const ax = sx(Pg[a * 3] as number, Pg[a * 3 + 2] as number) - x0;
-            const ay = sy(Pg[a * 3] as number, Pg[a * 3 + 1] as number, Pg[a * 3 + 2] as number) - y0;
-            const bx = sx(Pg[b * 3] as number, Pg[b * 3 + 2] as number) - x0;
-            const by = sy(Pg[b * 3] as number, Pg[b * 3 + 1] as number, Pg[b * 3 + 2] as number) - y0;
-            const cx = sx(Pg[c * 3] as number, Pg[c * 3 + 2] as number) - x0;
-            const cy = sy(Pg[c * 3] as number, Pg[c * 3 + 1] as number, Pg[c * 3 + 2] as number) - y0;
-            const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 1));
-            const maxX = Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx) + 1));
-            const minY = Math.max(0, Math.floor(Math.min(ay, by, cy) - 1));
-            const maxY = Math.min(h - 1, Math.ceil(Math.max(ay, by, cy) + 1));
-            if (minX > maxX || minY > maxY) continue;
-            const area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-            if (Math.abs(area2) < 1e-9) continue;
-            const sgn = area2 < 0 ? -1 : 1;
-            const la = Math.hypot(bx - ax, by - ay);
-            const lb = Math.hypot(cx - bx, cy - by);
-            const lc = Math.hypot(ax - cx, ay - cy);
-            for (let py = minY; py <= maxY; py++) {
-              for (let px = minX; px <= maxX; px++) {
-                const qx = px + 0.5;
-                const qy = py + 0.5;
-                // Signed distances to the three edges, in px; inside by the grace.
-                if (sgn * ((bx - ax) * (qy - ay) - (by - ay) * (qx - ax)) < -grace * la) continue;
-                if (sgn * ((cx - bx) * (qy - by) - (cy - by) * (qx - bx)) < -grace * lb) continue;
-                if (sgn * ((ax - cx) * (qy - cy) - (ay - cy) * (qx - cx)) < -grace * lc) continue;
-                cover[py * w + px] = 1;
-              }
-            }
-          }
-        }
-      }
-      let holes = 0;
-      for (let py = 0; py < h; py++) {
-        for (let px = 0; px < w; px++) {
-          if (cover[py * w + px] === 1) continue;
-          const qx = px + 0.5 + x0;
-          const qy = py + 0.5 + y0;
-          // Inside the hull by a pixel.
-          let inside = true;
-          for (let i = 0; i < hull.length && inside; i++) {
-            const p = hull[i] as [number, number];
-            const q = hull[(i + 1) % hull.length] as [number, number];
-            const d = ((q[0] - p[0]) * (qy - p[1]) - (q[1] - p[1]) * (qx - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);
-            if (d < 1) inside = false;
-          }
-          if (inside) holes++;
-        }
-      }
-      tiles++;
-      open += holes;
-      worst = Math.max(worst, holes);
-      if (holes > 0) where.push(`${x},${y}:${holes}`);
-    }
-    return { tiles, open, worst, where: where.sort((p, q) => Number(q.split(':')[1]) - Number(p.split(':')[1])).slice(0, 12) };
-    };
+    // `openSightLines` holds the camera. Twice: with half a pixel's grace nothing is open (no hole a pixel wide), and with a
+    // twentieth of a pixel's, which also counts a crack under a pixel wide wherever a pixel's centre falls in it, a few stray
+    // pixels and no line of them.
+    const look = (grace: number): ReturnType<typeof openSightLines> => openSightLines(ground, ctx.mask, elevation, width, height, grace);
     const wide = look(0.5);
     const fine = look(0.05);
     note(`[faults ${id}] sight lines through ${wide.tiles} cut tiles at 200 px a unit: ${wide.open} open pixels with half a pixel's grace (${wide.where.join(' ')}); ${fine.open} with a twentieth's, the worst tile ${fine.worst} (${fine.where.join(' ')})`);

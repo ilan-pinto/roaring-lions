@@ -85,14 +85,16 @@ import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { ensureDevServer, isServerUp, readUnmaskedRenderer, stopDevServer } from '../golden-diff/browser';
 import { dismissDeployGate } from '../golden-diff/capture-guard';
+import { GARAGE_SEED_ACCOUNT, garageSeedScript } from '../ui-review/garage-seed';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
 import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
-import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
+import { CLEAR_STORAGE_INIT_SCRIPT, FETCHED_SCRIPT, fullUnitFiles, ORDERED_READINGS, RESOURCE_BUFFER_INIT_SCRIPT, gateFor, InstrumentError, parseArgs, type Args, type Fetched } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
+import { mergeParts, type PartDoc } from './memory-parts';
 import { RawBrowser, type Cdp, type RawPage, type WalkPage } from './raw-cdp';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -351,16 +353,65 @@ async function readStart(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, 
   return read(`start ${id}`, page, cdp, browserCdp, t0);
 }
 
-/** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. */
-async function readLate(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t0: number): Promise<Reading> {
+/** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. `ordered` names
+ *  types that must be among those seen, and labels the reading `orders` or `mixed` (GH-3179). */
+async function readLate(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t0: number, ordered?: (typeof ORDERED_READINGS)[number]): Promise<Reading> {
   const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
+  const unseen = ordered ? [...ordered.vehicles.filter((type) => !late.vehicles.includes(type)), ...ordered.infantry.filter((type) => !late.infantry.includes(type))] : [];
+  if (unseen.length > 0) throw new InstrumentError(`${id}: ordered but never put in view: ${unseen.join(', ')}`);
   const problem = lateProblem(late);
   if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
   console.log(
     `[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.aircraft.length} aircraft flown, ` +
-      `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`
+      `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn` +
+      (late.raised.length > 0 ? `; raised here, none standing: ${late.raised.join(', ')}` : '')
   );
-  return read(`late ${id}`, page, cdp, browserCdp, t0);
+  return read(`${ordered ? ordered.label : 'late'} ${id}`, page, cdp, browserCdp, t0);
+}
+
+/** `--gate`'s verdict on a walk's readings: the walk's own, or two parts read back as one (`--judge`). */
+function judgeReadings(env: string, args: Args, readings: Reading[], fullFetched: readonly string[]): number {
+  // GH-2070: `--desktop` swaps the judge for the per-tab budget; the exit codes and the "no budget for this environment"
+  // refusal (3, never a pass) are the same for both.
+  const budget = gateFor(env, args);
+  if (budget && !args.desktop && args.serve === 'dev' && !args.stripMaps) {
+    console.warn(
+      `[${TAG}] --gate with --keep-source-maps: the JS budgets were measured with the inline maps stripped, ` +
+        'so every JS reading here carries ~32 MiB of map text they do not allow for'
+    );
+  }
+  if (!budget) {
+    console.error(
+      `[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}"` +
+        `${args.desktop ? '' : ` on --serve=${args.serve} with --inspector=${args.inspector}`} -- nothing was judged (exit 3).` +
+        (args.inspector === 'off' && !args.desktop ? ' (a budget measured with the inspector on judges only --inspector=on)' : '')
+    );
+    return EXIT_NO_BUDGET;
+  }
+  const verdicts = budget.judge(readings);
+  if (args.apart.length > 0) {
+    verdicts.push({
+      ok: fullFetched.length === 0,
+      detail: `ordered units: ${fullFetched.length} full-size unit file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
+    });
+  }
+  for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
+  const failed = verdicts.filter((v) => !v.ok).length;
+  console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
+  return failed === 0 ? EXIT_OK : EXIT_OVER_BUDGET;
+}
+
+/** `--judge` (GH-3430): no browser and no server. */
+function judgeParts(args: Args): number {
+  try {
+    const walk = mergeParts(args.judgeFiles.map((f) => JSON.parse(readFileSync(f, 'utf8')) as PartDoc));
+    printAttribution(walk.readings);
+    if (args.out) writeFileSync(args.out, JSON.stringify(walk, null, 2));
+    return judgeReadings(walk.env, walk.args, walk.readings, walk.fullFetched);
+  } catch (err) {
+    console.error(`[${TAG}] INSTRUMENT FAILED: ${err instanceof Error ? err.message : String(err)}`);
+    return EXIT_INSTRUMENT;
+  }
 }
 
 async function main(): Promise<number> {
@@ -371,6 +422,7 @@ async function main(): Promise<number> {
     console.error(`[${TAG}] ${err instanceof Error ? err.message : String(err)}`);
     return EXIT_INSTRUMENT;
   }
+  if (args.judgeFiles.length > 0) return judgeParts(args);
   const backend = claimGpuBackend(TAG);
   const port = await claimPort(TAG, 'PERF_MEMORY_PORT', 5178);
   let server: ChildProcess | null = null;
@@ -388,7 +440,8 @@ async function main(): Promise<number> {
     let renderer: string;
     // GH-3173 reads the heaviest mission in a page of its own, after the walk's page is closed.
     let closeWalkPage: () => Promise<void>;
-    let openOwnPage: () => Promise<{ page: WalkPage; cdp: Cdp; close(): Promise<void> }>;
+    // GH-3179: with `account`, the page opens on storage that holds that brigade account and nothing else of the walk's.
+    let openOwnPage: (account?: string) => Promise<{ page: WalkPage; cdp: Cdp; close(): Promise<void> }>;
     if (args.inspector === 'on') {
       // The Playwright walk: every page and service worker it drives has the network inspector on (GH-3071).
       browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(backend) });
@@ -406,10 +459,20 @@ async function main(): Promise<number> {
       };
       watch(pwPage);
       closeWalkPage = () => pwPage.close();
-      openOwnPage = async () => {
-        const own = await context.newPage();
+      const pw = browser;
+      openOwnPage = async (account) => {
+        if (account === undefined) {
+          const own = await context.newPage();
+          watch(own);
+          return { page: own, cdp: (await context.newCDPSession(own)) as unknown as Cdp, close: () => own.close() };
+        }
+        // A context of its own: nothing the walk left in storage is there.
+        const bought = await pw.newContext({ viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr });
+        for (const script of [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT, RESOURCE_BUFFER_INIT_SCRIPT, account]) await bought.addInitScript(script);
+        if (strip) await routeStripInlineMaps(bought, strip, routeFailures);
+        const own = await bought.newPage();
         watch(own);
-        return { page: own, cdp: (await context.newCDPSession(own)) as unknown as Cdp, close: () => own.close() };
+        return { page: own, cdp: (await bought.newCDPSession(own)) as unknown as Cdp, close: () => bought.close() };
       };
       page = pwPage;
       cdp = (await context.newCDPSession(pwPage)) as unknown as Cdp;
@@ -423,8 +486,11 @@ async function main(): Promise<number> {
       const raw = await RawBrowser.launch(gpuLaunchArgs(backend), diag);
       rawBrowser = raw;
       console.log(`[${TAG}] browser: ${raw.what}, driven over the DevTools protocol, Network domain never enabled`);
-      const open = async (): Promise<RawPage> => {
-        const p = await raw.newPage({ width: args.width, height: args.height, dpr: args.dpr, initScripts: [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT], errors });
+      // The raw walk's pages share one storage, so a page that carries a brigade account first empties it: the same start
+      // as the Playwright walk's fresh context. It is opened once per document, and the walk leaves a mission softly.
+      const open = async (account?: string): Promise<RawPage> => {
+        const initScripts = account === undefined ? [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT] : [CLEAR_STORAGE_INIT_SCRIPT, musicOffInitScript(), GL_LEDGER_INIT_SCRIPT, RESOURCE_BUFFER_INIT_SCRIPT, account];
+        const p = await raw.newPage({ width: args.width, height: args.height, dpr: args.dpr, initScripts, errors });
         if (strip) {
           await p.routeScripts((text) => {
             const s = stripInlineSourceMaps(text);
@@ -436,8 +502,8 @@ async function main(): Promise<number> {
       };
       const rawPage = await open();
       closeWalkPage = () => rawPage.close();
-      openOwnPage = async () => {
-        const own = await open();
+      openOwnPage = async (account) => {
+        const own = await open(account);
         return { page: own, cdp: own.cdp, close: () => own.close() };
       };
       renderer = (await rawPage.evaluate(RENDERER_PROBE)) as string;
@@ -460,46 +526,48 @@ async function main(): Promise<number> {
     const readings: Reading[] = [];
     const base = `http://localhost:${port}`;
 
-    await page.goto(`${base}/`, { waitUntil: 'load' });
-    await waitForMenu(page);
-    await page.waitForTimeout(3000);
-    readings.push(await read('menu', page, cdp, browserCdp, t0));
-    if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, 'menu.heapsnapshot'));
+    if (args.part !== 'orders') {
+      await page.goto(`${base}/`, { waitUntil: 'load' });
+      await waitForMenu(page);
+      await page.waitForTimeout(3000);
+      readings.push(await read('menu', page, cdp, browserCdp, t0));
+      if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, 'menu.heapsnapshot'));
 
-    await softNav(page, '/campaign');
-    await waitForBoard(page);
-    await page.waitForTimeout(3000);
-    readings.push(await read('board', page, cdp, browserCdp, t0));
+      await softNav(page, '/campaign');
+      await waitForBoard(page);
+      await page.waitForTimeout(3000);
+      readings.push(await read('board', page, cdp, browserCdp, t0));
 
-    await softNav(page, '/');
-    await waitForMenu(page);
-    await page.waitForTimeout(3000);
-    readings.push(await read('menu (again, after the board)', page, cdp, browserCdp, t0));
-
-    const walks = [
-      ...args.missions.map((id) => ({ id, href: `/mission/${id}`, label: `mission ${id}` })),
-      ...args.sandboxes.map((id) => ({ id: `sandbox:${id}`, href: `/free-play/${id}`, label: `mission sandbox:${id}` })),
-    ];
-    for (const { id, href, label } of walks) {
-      await softNav(page, href);
-      await startMission(page, id);
-      if (args.late) readings.push(await readStart(id, page, cdp, browserCdp, t0));
-      await playMission(page, args.playS, args.sliceS);
-      readings.push(await read(label, page, cdp, browserCdp, t0));
-      if (args.late) readings.push(await readLate(id, page, cdp, browserCdp, t0));
-      // A free-play map's leave goes to the picker, not the board `leaveMission` waits for: the
-      // soft link home is the same router unmount (GH-913 L7).
-      const how = id.startsWith('sandbox:') ? 'soft link to / (free play has no board to return to)' : await leaveMission(page);
-      console.log(`[${TAG}] left ${id} by ${how}`);
-      if (args.injectLeakMiB > 0 && id === walks[0].id) {
-        console.warn(`[${TAG}] INJECTING a ${args.injectLeakMiB} MiB native leak (--inject-leak-mib): this walk is a falsification run, not a measurement`);
-        await page.evaluate(LEAK_SCRIPT, args.injectLeakMiB);
-      }
       await softNav(page, '/');
       await waitForMenu(page);
       await page.waitForTimeout(3000);
-      readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0));
-      if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
+      readings.push(await read('menu (again, after the board)', page, cdp, browserCdp, t0));
+
+      const walks = [
+        ...args.missions.map((id) => ({ id, href: `/mission/${id}`, label: `mission ${id}` })),
+        ...args.sandboxes.map((id) => ({ id: `sandbox:${id}`, href: `/free-play/${id}`, label: `mission sandbox:${id}` })),
+      ];
+      for (const { id, href, label } of walks) {
+        await softNav(page, href);
+        await startMission(page, id);
+        if (args.late) readings.push(await readStart(id, page, cdp, browserCdp, t0));
+        await playMission(page, args.playS, args.sliceS);
+        readings.push(await read(label, page, cdp, browserCdp, t0));
+        if (args.late) readings.push(await readLate(id, page, cdp, browserCdp, t0));
+        // A free-play map's leave goes to the picker, not the board `leaveMission` waits for: the
+        // soft link home is the same router unmount (GH-913 L7).
+        const how = id.startsWith('sandbox:') ? 'soft link to / (free play has no board to return to)' : await leaveMission(page);
+        console.log(`[${TAG}] left ${id} by ${how}`);
+        if (args.injectLeakMiB > 0 && id === walks[0].id) {
+          console.warn(`[${TAG}] INJECTING a ${args.injectLeakMiB} MiB native leak (--inject-leak-mib): this walk is a falsification run, not a measurement`);
+          await page.evaluate(LEAK_SCRIPT, args.injectLeakMiB);
+        }
+        await softNav(page, '/');
+        await waitForMenu(page);
+        await page.waitForTimeout(3000);
+        readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0));
+        if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
+      }
     }
     const boots = (await page.evaluate('performance.getEntriesByType("navigation").length')) as number;
     // GH-3071 review: whether the production bundle's service worker is registered and its cache filled in THIS arm, so an inspector-off walk
@@ -513,7 +581,7 @@ async function main(): Promise<number> {
       console.log(`[${TAG}] service worker: not read (${(e as Error).message.slice(0, 80)})`);
     }
     if (args.apart.length > 0) await closeWalkPage();
-    for (const id of args.apart) {
+    for (const id of args.part === 'orders' ? [] : args.apart) {
       const own = await openOwnPage();
       await own.cdp.send('Performance.enable');
       await own.page.goto(`${base}/`, { waitUntil: 'load' });
@@ -524,6 +592,50 @@ async function main(): Promise<number> {
       // Long enough for the models that load after the first frame.
       await playMission(own.page, 5, args.sliceS);
       readings.push(await readLate(id, own.page, own.cdp, browserCdp, t0));
+      await own.close();
+    }
+    // GH-3179: the dearest orders, each in a page of its own whose brigade account owns the types, so the mission loads them
+    // the way it loads any buildable. No unit may come from the full-size set on the way. What the page fetched is read from
+    // the page's own resource timing: the raw walk never enables the Network domain, so nothing can listen for requests.
+    const fullFetched: string[] = [];
+    for (const order of args.apart.length > 0 && args.part !== 'walk' ? ORDERED_READINGS : []) {
+      const { mission: id, vehicles, infantry } = order;
+      const own = await openOwnPage(garageSeedScript({} as never, { ...GARAGE_SEED_ACCOUNT, upgrades: {}, unlocks: [...vehicles, ...infantry] }));
+      await own.cdp.send('Performance.enable');
+      await own.page.goto(`${base}/`, { waitUntil: 'load' });
+      await waitForMenu(own.page);
+      // The menu scene shows its vehicles and its squad from the full set, and rightly: only what is fetched from here on counts.
+      await own.page.waitForTimeout(3000);
+      const host = (await own.page.evaluate('document.querySelector(".rl-scene-host")?.getAttribute("data-host") ?? ""')) as string;
+      const menu = fullUnitFiles((await own.page.evaluate(FETCHED_SCRIPT)) as Fetched[], 0, base);
+      const since = (await own.page.evaluate('performance.now()')) as number;
+      // The control: a live menu scene has fetched full-size unit files, so a reading that sees none of them cannot see any.
+      if (host === 'live' && menu.length === 0) throw new InstrumentError(`${id}: the menu scene is live but no full-size unit file shows among the page's fetches, so the walk could not see one a mission fetched`);
+      console.log(
+        `[${TAG}] ${order.label} ${id}: the menu (${host}) fetched ${menu.length} full-size unit file(s)` +
+          (host === 'live' ? '' : ': no live scene, so this walk has NO control that it would see a full-size file fetched by the mission')
+      );
+      await softNav(own.page, `/mission/${id}`);
+      await startMission(own.page, id);
+      // The buildables load after deploy.
+      await own.page
+        .waitForFunction(
+          ({ v, i }) => {
+            const r = (window as unknown as { __lions: { renderer: { vehicleMeshTemplates: Map<string, unknown>; meshUnitTemplates: Map<string, unknown> } } }).__lions.renderer;
+            return v.every((t) => r.vehicleMeshTemplates.has(t)) && i.every((t) => r.meshUnitTemplates.has(t));
+          },
+          { v: [...vehicles], i: [...infantry] },
+          { timeout: STEP_TIMEOUT_MS }
+        )
+        .catch(() => {
+          throw new InstrumentError(`${id}: not every ordered unit's model loaded (${[...vehicles, ...infantry].join(', ')})`);
+        });
+      await playMission(own.page, 5, args.sliceS);
+      readings.push(await readLate(id, own.page, own.cdp, browserCdp, t0, order));
+      const full = fullUnitFiles((await own.page.evaluate(FETCHED_SCRIPT)) as Fetched[], since, base);
+      // Said for every walk, judged or not: a report run has no verdict line to carry it.
+      console.log(`[${TAG}] ${order.label} ${id}: ${full.length} full-size unit file(s) fetched by the mission${full.length ? `: ${full.slice(0, 4).join(', ')}` : ''}`);
+      fullFetched.push(...full);
       await own.close();
     }
     if (errors.length > 0) {
@@ -550,32 +662,12 @@ async function main(): Promise<number> {
     printAttribution(readings);
     if (args.out) {
       mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
-      writeFileSync(args.out, JSON.stringify({ env, renderer, args, inspector: args.inspector, strip, readings }, null, 2));
+      const ordered = args.part === 'walk' ? {} : { fullFetched };
+      writeFileSync(args.out, JSON.stringify({ env, renderer, args, inspector: args.inspector, strip, readings, ...ordered }, null, 2));
       console.log(`[${TAG}] wrote ${args.out}`);
     }
     if (!args.gate) return EXIT_OK;
-    // GH-2070: `--desktop` swaps the judge for the per-tab budget; the exit codes and the "no budget for this environment"
-    // refusal (3, never a pass) are the same for both.
-    const budget = gateFor(env, args);
-    if (budget && !args.desktop && args.serve === 'dev' && !args.stripMaps) {
-      console.warn(
-        `[${TAG}] --gate with --keep-source-maps: the JS budgets were measured with the inline maps stripped, ` +
-          'so every JS reading here carries ~32 MiB of map text they do not allow for'
-      );
-    }
-    if (!budget) {
-      console.error(
-        `[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}"` +
-          `${args.desktop ? '' : ` on --serve=${args.serve} with --inspector=${args.inspector}`} -- nothing was judged (exit 3).` +
-          (args.inspector === 'off' && !args.desktop ? ' (a budget measured with the inspector on judges only --inspector=on)' : '')
-      );
-      return EXIT_NO_BUDGET;
-    }
-    const verdicts = budget.judge(readings);
-    for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
-    const failed = verdicts.filter((v) => !v.ok).length;
-    console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
-    return failed === 0 ? EXIT_OK : EXIT_OVER_BUDGET;
+    return judgeReadings(env, args, readings, fullFetched);
   } catch (err) {
     console.error(`[${TAG}] INSTRUMENT FAILED: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
     for (const f of routeFailures.slice(0, 5)) console.error(`[${TAG}]   a script the strip route could not fetch: ${f}`);

@@ -98,6 +98,7 @@
 //          --seed-from=<n>  --tunnel-cell=<off|noAnswer|answer|turtle>  --per-seed=<file>
 //          --mode=<camp|points|flag|all>  the win-mode arm (GH-976, versus-modes.ts): its own flags, --maps  --seeds  --seed-from  --passive=<on|off>
 //          --field-works  the field-works arm (versus-works.ts): KDF v KDF annihilation, the option on against off, --maps  --seeds
+//          --repair  the repair arm (versus-repair.ts, GH-3191): every offered room with a D9, the ordered repair closed against open
 //          --air-only  the placed-force world plays a room's aircraft-only end rule (GH-1896) at the room's grace; a game it ends
 //                      is counted under its own finish, "air" (`airOnly` in the per-seed file). GH-2298. The economy and tunnel worlds
 //                      are a room's own and play the rule anyway, so it is refused with --economy; a cell of theirs the rule decided
@@ -193,6 +194,7 @@ import { versusRoster } from '../../../packages/app/src/net/versus-roster';
 import { AIR_ONLY_GRACE_TICKS, buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { modeMain } from './versus-modes';
 import { worksMain } from './versus-works';
+import { repairMain } from './versus-repair';
 import { perSeedFileOf, type PerSeedCell, type PerSeedOverrides } from './per-seed';
 import { buildStamp } from './build-stamp';
 import { isMain } from '../../is-main.mjs';
@@ -318,6 +320,18 @@ export interface PlayOptions {
    *  `play` can play: a placed-force game, a camp game (`economy`) and a tunnel cell (GH-2996; it was silently skipped there, so a
    *  census read zero ticks and printed zeros). It must not touch the sim. */
   onTick?: (sim: Sim) => void;
+  /** GH-3191: see `ProbeLayer`. */
+  layer?: ProbeLayer;
+}
+
+/** GH-3191: a probe's own layer on a built world (the repair arm, `versus-repair.ts`). Absent, the game is untouched. */
+export interface ProbeLayer {
+  /** After the world is built and its forces stand, before the first order. */
+  start(sim: Sim): void;
+  /** At the top of each tick, before the sides' orders. */
+  beforeTick(sim: Sim): void;
+  /** After the tick, with the sim's events. */
+  afterTick(sim: Sim, events: readonly SimEvent[]): void;
 }
 
 /** See `PlayOptions.rescueBuy`. */
@@ -483,9 +497,12 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
     for (const id of placed) if (!sim.unitTypes[sim.state.typeIdx[id]].isAir) sim.debugKill(id);
     if (!placed.some((id) => sim.state.alive[id] === 1)) throw new Error('versus probe: the aircraft-only control left that end nothing alive (its force has no aircraft)');
   }
+  opts.layer?.start(sim);
   for (let t = 0; t < capTicks; t++) {
+    opts.layer?.beforeTick(sim);
     if (t % ORDER_EVERY_TICKS === 0 && opts.orders !== false) order(sim, (side) => force.bySide[side], sideOfEnd, opts.formation);
-    sim.tick();
+    const events = sim.tick();
+    opts.layer?.afterTick(sim, events);
     opts.onTick?.(sim);
     if (sim.tickCount % DECIDE_EVERY_TICKS === 0) {
       const o = outcomeOf(sim, sim.tickCount, unitCost, undefined, roomCap);
@@ -828,7 +845,9 @@ export function playEconomy(mapId: MapId, arrangement: Arrangement, seed: number
       ...(tp ? { tun: tp.read() } : {}),
     };
   };
+  opts.layer?.start(w.sim);
   for (let t = 0; t < capTicks; t++) {
+    opts.layer?.beforeTick(w.sim);
     if (t % ORDER_EVERY_TICKS === 0) {
       if (opts.plan !== false) {
         tp?.beforeProduction(runtime);
@@ -842,6 +861,7 @@ export function playEconomy(mapId: MapId, arrangement: Arrangement, seed: number
     if (tp !== null && t % DECIDE_EVERY_TICKS === 0) tp.second(t);
     tp?.beforeTick();
     const ev = matchTick(w);
+    opts.layer?.afterTick(w.sim, ev.sim);
     opts.onTick?.(w.sim); // GH-2996: once per finished tick, as `play` does
     tp?.after(ev.sim);
     for (const e of ev.mission) if (e.kind === 'built') { builtBySide[e.side]++; if (isRescueId(e.unit)) rescue[0]++; }
@@ -1447,6 +1467,8 @@ export function parsePair(name: string, raw: string): [number, number] {
 
 /** Prints the report and returns the exit code: 0 for any reading, 2 when the self-check fails. */
 export function main(args: readonly string[] = process.argv.slice(2), playFn: PlayFn = play): number {
+  // GH-3191: `--repair` is the repair arm (`versus-repair.ts`), report-only.
+  if (args.includes('--repair')) return repairMain(args);
   // GH-976: `--mode=<camp|points|flag|all>` is the win-mode arm (`versus-modes.ts`), a room's own world and not this file's.
   if (flag(args, 'mode') !== undefined) return modeMain(args);
   // Versus field works (the lead, 18 Nov 2026): `--field-works` is its own arm (`versus-works.ts`), on vs off in the KDF mirror.

@@ -7,6 +7,8 @@ import { BRANCHES_OPEN, branchedTracks, units as shipped, type BranchPick, type 
 import { atgmPk, apsIntercept, standoff, urbanRatio, urbanSmokeStep, urbanAttackFormation, lanchester, airContested, airDefence, ambush, raidEscape, raidCaught } from '../backtest/targets';
 import { report, unitsAtMaxTier, withRoster, type TargetResult } from '../backtest/harness';
 
+// Blind to two orders on purpose: no target below garrisons a unit or issues a `repair` (GH-10). Their report-only
+// instruments are `tools/src/backtest/garrison-probes.ts` and `pnpm repair:probe` (`tools/src/backtest/repair-probes.ts`).
 /** Every target, one entry each, so a table can run them one at a time. */
 const TARGETS: readonly (() => TargetResult | TargetResult[])[] = [
   () => atgmPk(),

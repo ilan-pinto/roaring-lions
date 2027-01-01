@@ -4,6 +4,11 @@
   "width": 48,
   "height": 48,
   "terrain": "arid",
+  "land": {
+    "cliffs": "blocks",
+    "plants": "clumps",
+    "ground": "coast"
+  },
   "rows": [
     ".......................n......n.................",
     "...................bbbbbbbbbbbbbbbbb............",

@@ -62,13 +62,15 @@ describe('the far-zoom shadow reading (GH-2067)', () => {
   });
 });
 
-/** Zoom 0.5 on the combined tree: CI ci.yml run 49244027057 (head 0d75e4614: GH-2067 merged with dev after GH-2066, the
+/** Zoom 0.5 with teams on foot that have bodies: CI ci.yml run 52923496897 (GH-3293), two pages agreeing to the call: 114 of 1044 calls,
+ *  273 living. A LITERAL. Before it, on the combined tree: CI ci.yml run 49244027057 (head 0d75e4614: GH-2067 merged with dev after GH-2066, the
  *  dead following the far state), two pages agreeing to the call: 112 of the 1048 calls are the sun's depth pass. 122
  *  before the corpses followed (run 49232717280), 142 before the skinned merge (run 49146966285). A LITERAL. */
-const FAR_COMBINED = 112;
+const FAR_COMBINED = 114;
 
 describe('the shipped pin (GH-2066 with GH-2099 and GH-2067)', () => {
-  // Play zoom: CI ci.yml run 49153139901 (GH-2066 merged with dev at 4cee6537f), SwiftShader, two pages agreeing to the call:
+  // Play zoom: CI ci.yml run 52923496897 (GH-3293), SwiftShader, two pages agreeing to the call: empty scene 131 calls, 31 of them shadow; at
+  // the 300 checkpoint 1044 calls, 237 of them shadow, 273 living. Before it, CI ci.yml run 49153139901 (GH-2066 merged with dev at 4cee6537f), SwiftShader, two pages agreeing to the call:
   // empty scene 131 calls, 31 of them shadow; at the 300 checkpoint 1048 calls, 238 of them shadow, 267 living. LITERALS, not
   // CENSUS_BUDGET's own fractions: the oracle must not import what it checks.
   const ci = (calls: number, shadow: number, farShadow = FAR_COMBINED): BackendReport => ({
@@ -76,23 +78,26 @@ describe('the shipped pin (GH-2066 with GH-2099 and GH-2067)', () => {
     quality: 'high',
     canvas: { cssWidth: 1280, cssHeight: 720, pixelRatio: 1, bufferWidth: 1280, bufferHeight: 720 },
     emptyCensus: { calls: [131, 131], triangles: [1, 1], shadowCalls: [31, 31] },
-    checkpoints: [checkpoint(300, 267, [calls, calls], shadow, farShadow)],
+    checkpoints: [checkpoint(300, 273, [calls, calls], shadow, farShadow)],
+  });
+  it("refuses a team's ramp meshes out of the shadow pass alone: 22 calls fewer, the smaller of the two survivors the band was cut for", () => {
+    expect(censusVerdict(ci(1022, 215), CENSUS_BUDGET, []).kind).toBe('over-budget');
   });
   it('passes the CI reading of the combined tree, at play zoom and zoomed out', () => {
-    expect(censusVerdict(ci(1048, 238), CENSUS_BUDGET, []).kind).toBe('pass');
+    expect(censusVerdict(ci(1044, 237), CENSUS_BUDGET, []).kind).toBe('pass');
   });
   it("refuses the merge undone: dev's own reading, 2164 calls and 610 shadow, is the role meshes drawn one by one", () => {
     expect(censusVerdict(ci(2164, 610), CENSUS_BUDGET, []).kind).toBe('over-budget');
   });
   it("refuses the zoomed-out pass as it read before the skinned merge: 142 calls, the old pin's own reading", () => {
-    expect(censusVerdict(ci(1048, 238, 142), CENSUS_BUDGET, []).kind).toBe('over-budget');
+    expect(censusVerdict(ci(1044, 237, 142), CENSUS_BUDGET, []).kind).toBe('over-budget');
   });
   it('refuses the corpses back in the zoomed-out pass: 122 calls, the reading while a dead figure kept casting', () => {
-    expect(censusVerdict(ci(1048, 238, 122), CENSUS_BUDGET, []).kind).toBe('over-budget');
+    expect(censusVerdict(ci(1044, 237, 122), CENSUS_BUDGET, []).kind).toBe('over-budget');
   });
   it('refuses the foot figures back in the zoomed-out pass: the far census reading what play zoom reads', () => {
     // FAR_SHADOW_ZOOM 0.0 (the mutation run on CI at 2444f72d1): every figure keeps casting at zoom 0.5
-    expect(censusVerdict(ci(1048, 238, 238), CENSUS_BUDGET, []).kind).toBe('over-budget');
+    expect(censusVerdict(ci(1044, 237, 237), CENSUS_BUDGET, []).kind).toBe('over-budget');
   });
 });
 

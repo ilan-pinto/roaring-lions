@@ -104,13 +104,14 @@ describe('ci.yml jobs are not sized below their measured worst case', () => {
     'visual-shots': 31, // ui:shots 19 x 1.48 ~28.1 + index and uploads ~1 + setup ~1.5 (report only)
     'visual-backends': 44,
     'visual-parity': 58, // GH-2168: the legacy arm alone MEASURED 53.8 min (slowest of the last 20 dev runs, 11 Dec) + setup ~4
-    memory: 23,
+    'memory-parts': 23, // GH-3448: the slowest leg, either half of the walk: 20.8 + setup 2, on the slower CPU (the census leg ~13)
+    memory: 3, // GH-3430: setup and the judge, no browser (estimated)
     determinism: 3,
     changes: 1,
     version: 1,
   };
 
-  it('ci.yml has exactly the seventeen jobs the table knows', () => {
+  it('ci.yml has exactly the eighteen jobs the table knows', () => {
     const jobs = jobTimeouts(readFileSync(new URL('ci.yml', WORKFLOWS), 'utf8')).map((j) => j.job);
     expect([...jobs].sort()).toEqual(Object.keys(SLOWEST).sort());
   });

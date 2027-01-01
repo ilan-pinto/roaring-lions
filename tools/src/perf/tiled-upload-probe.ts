@@ -26,6 +26,10 @@
  * 64 grid each), and times each step. It exits 1 when a level differs by more than 1 of 255, when a level read nothing, or
  * when the after-upload hook did not run exactly once after the last tile; `--three --break=skip` must be refused.
  *
+ * GH-3302: `--three --arm=webgpu` (or `--arm=webgl2`) is the same comparison on three's `WebGPURenderer`, through the node boot's own
+ * uploader (`backend/node-tile-upload.ts`). `--break=three` there puts the queue on three's own `copyTextureToTexture` instead, which
+ * must be refused: it is why that file exists. WebGPU on `--gpu=swiftshader` runs in software: right for the picture, not for a time.
+ *
  * The tool's own check: every scheme must end with the SAME texture as the whole upload (ten probe pixels, within a
  * tolerance), or the run is refused, exit 1. `--break=skip` uploads every tile from the picture's top-left corner and must be
  * refused; that is the check's falsification.
@@ -125,6 +129,9 @@ export function threeRefusal(r: Pick<ThreeResult, 'levels' | 'hook' | 'stepMs'>)
 }
 
 const QUEUE_SOURCE = path.join(REPO_ROOT, 'packages/render/src/three/units/tiled-upload.ts');
+const NODE_UPLOADER_SOURCE = path.join(REPO_ROOT, 'packages/render/src/three/backend/node-tile-upload.ts');
+/** The renderers `--three` runs on. */
+const ARMS = ['legacy', 'webgpu', 'webgl2'] as const;
 
 async function main(): Promise<void> {
   const outDir = process.argv[2];
@@ -138,6 +145,9 @@ async function main(): Promise<void> {
   const bases = (flag('base') ?? '0,12').split(',').map(Number);
   if (!Number.isInteger(reps) || reps < 1 || bases.some((b) => !Number.isFinite(b) || b < 0)) fail('--reps is a count and --base a list of milliseconds');
   const broken = flag('break');
+  const arm = flag('arm') ?? 'legacy';
+  if (!(ARMS as readonly string[]).includes(arm)) fail(`--arm is one of ${ARMS.join(', ')}`);
+  if (arm !== 'legacy' && !process.argv.includes('--three')) fail('--arm needs --three: the bare page is WebGL only');
   const gpu = claimGpuBackend(TAG);
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -145,18 +155,22 @@ async function main(): Promise<void> {
   const threeBuild = path.dirname(createRequire(path.join(REPO_ROOT, 'packages/render/package.json')).resolve('three'));
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
-    if (url.pathname === '/') {
+    if (url.pathname === '/favicon.ico') {
+      // Full Chromium asks for one; a 404 would read as a page error.
+      res.writeHead(204);
+      res.end();
+    } else if (url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(fs.readFileSync(path.join(HERE, 'tiled-upload-probe.html')));
     } else if (url.pathname === '/three.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(fs.readFileSync(path.join(HERE, 'tiled-upload-three.html')));
-    } else if (url.pathname === '/three/three.module.js' || url.pathname === '/three/three.core.js') {
+    } else if (/^\/three\/three\.(module|core|webgpu|tsl)\.js$/.test(url.pathname)) {
       res.writeHead(200, { 'content-type': 'text/javascript' });
       res.end(fs.readFileSync(path.join(threeBuild, path.basename(url.pathname))));
-    } else if (url.pathname === '/tiled-upload.js') {
+    } else if (url.pathname === '/tiled-upload.js' || url.pathname === '/node-tile-upload.js') {
       // The shipped module, types stripped: nothing of it is rewritten.
-      const js = ts.transpileModule(fs.readFileSync(QUEUE_SOURCE, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
+      const js = ts.transpileModule(fs.readFileSync(url.pathname === '/tiled-upload.js' ? QUEUE_SOURCE : NODE_UPLOADER_SOURCE, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
       res.writeHead(200, { 'content-type': 'text/javascript' });
       res.end(js.outputText);
     } else if (url.pathname === '/glb') {
@@ -170,7 +184,9 @@ async function main(): Promise<void> {
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
 
   let exit = 0;
-  const browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(gpu) });
+  // WebGPU has its own switches; in software it needs its own adapter too (`--use-angle` is WebGL's).
+  const webgpuArgs = arm !== 'webgpu' ? [] : ['--enable-unsafe-webgpu', ...(gpu === 'swiftshader' ? ['--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] : [])];
+  const browser = await chromium.launch({ headless: true, args: [...gpuLaunchArgs(gpu), ...webgpuArgs] });
   try {
     if (viaThree) {
       // music-off: exempt -- a bare three page served by this tool, not the game: it has no audio and no settings.
@@ -180,7 +196,7 @@ async function main(): Promise<void> {
       page.on('console', (m) => {
         if (m.type() === 'error') errors.push(m.text());
       });
-      await page.goto(`http://127.0.0.1:${port}/three.html?reps=${reps}${broken === undefined ? '' : `&break=${broken}`}`);
+      await page.goto(`http://127.0.0.1:${port}/three.html?arm=${arm}&reps=${reps}${broken === undefined ? '' : `&break=${broken}`}`);
       const deadline = Date.now() + 15 * 60_000;
       let r: ThreeResult | undefined;
       while (r === undefined) {
@@ -200,7 +216,7 @@ async function main(): Promise<void> {
         const lines = [
           `# Tiled upload through three (GH-3146)`,
           '',
-          `- the shipped queue against three r${r.three}; picture: ${path.relative(REPO_ROOT, glb)} base colour`,
+          `- the shipped queue against three r${r.three}, arm ${arm}; picture: ${path.relative(REPO_ROOT, glb)} base colour`,
           `- backend asked: ${gpu}; renderer reported: ${r.renderer}`,
           `- ${r.reps} repetitions; milliseconds over the median idle frame (${idle.toFixed(2)})`,
           `- the tiled texture matches the whole upload at levels ${r.levels.map((l) => `${l.level} (off by ${l.maxDelta})`).join(', ')}`,
