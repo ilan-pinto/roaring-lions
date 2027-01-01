@@ -309,10 +309,10 @@ describe('BT-A13: the body counts the casualties_pct triggers divide by', () => 
   });
 });
 
-describe('BT-A14: time_limit_s is at least twice target_minutes (II is 900: the lead, 20 Nov 2026, Harder wins to 701 s)', () => {
+describe('BT-A14: time_limit_s is at least twice target_minutes (II is 930: the lead, 1 Jan 2027, GH-3507, a win at 755 s with the faster missiles; 900 before, 20 Nov 2026)', () => {
   const LIMITS: readonly (readonly [string, number, number])[] = [
     [BT1, 6, 720],
-    [BT2, 7, 900],
+    [BT2, 7, 930],
     [BT3, 6, 720],
     [BT4, 7, 840],
     [BT5, 7, 840],

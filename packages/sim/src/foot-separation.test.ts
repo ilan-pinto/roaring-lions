@@ -925,17 +925,20 @@ describe('pair exemption: a medic and a squad he has given up on (GH-1946 slice 
 describe('pair exemption: a rider for the tick it unloads (GH-1360 §3.3 item 3)', () => {
   // The hull at (10.5, 10.5) facing east; its rider, an r 0.45 circle, is put down at +HALF on both axes,
   // (11, 11), 0.5 tile from the segment's nose end (11, 10.5): 0.45 inside contact. The hull is ordered
-  // south-east, toward him, on the very tick he comes out.
+  // south-east, toward him, on the very tick he comes out. Since GH-3295 he stands there only when no place in reach is clear: the
+  // four tiles (10..11, 10..11) are walled in, and a second team at (11, 11.95) is within 0.71 of each spot the hull leaves free.
   function unloadAndDrive(rider: boolean): { sim: Sim; car: number; man: number; after1: [Fx, Fx]; after2: [Fx, Fx] } {
     const sim = new Sim({ seed: 3, width: 32, height: 32, capacity: 8 });
     const ht = sim.addUnitType(CARRIER);
     const ct = sim.addUnitType(team('fs5_r45', 0.45));
     const car = sim.spawn(ht, 0, f(10.5), f(10.5), EAST);
     const man = sim.spawn(ct, 0, f(10.5), f(10.5), EAST);
+    sim.spawn(ct, 0, f(11), f(11.95), EAST);
+    for (let y = 9; y <= 12; y++) for (let x = 9; x <= 12; x++) if (x === 9 || x === 12 || y === 9 || y === 12) sim.setBlocked(x, y, true);
     raw(sim).seat(car, man);
     if (rider) sim.queueCommand({ kind: 'unload', ids: [car] });
     else (sim as unknown as { debugKill(id: number): void }).debugKill(man);
-    go(sim, car, 20.5, 20.5);
+    go(sim, car, 11.5, 11.5);
     sim.tick();
     const after1: [Fx, Fx] = [sim.state.posX[car], sim.state.posY[car]];
     expect(raw(sim).sepOff[man]).toBe(rider ? 1 : 0); // marked on the tick he came out

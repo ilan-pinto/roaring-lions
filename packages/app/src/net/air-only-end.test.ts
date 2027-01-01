@@ -116,6 +116,51 @@ describe('the constructed stall (GH-1896): a human left with only a heli_peten t
   }, 300_000);
 });
 
+describe('a ground unit fielded after the grace and before the read (GH-3316)', () => {
+  // The force falls at tick 5, so the grace ends at tick 1,205 and the room next reads the outcome at 1,220.
+  it('does not cancel the loss: the computer still wins by air_only on that hash tick', () => {
+    const run = play(REQ, (w) => {
+      const ground = w.typeOf.get('inf_squad');
+      if (ground === undefined) throw new Error('the KDF roster has no inf_squad');
+      const sim = w.sim;
+      const real = sim.tick.bind(sim);
+      sim.tick = () => {
+        if (sim.tickCount === 5) leaveOnlyAHeli(w);
+        if (sim.tickCount === 1210) sim.spawn(ground, HUMAN_SEAT, fx.from(8.5), fx.from(9.5));
+        return real();
+      };
+    }, 1300);
+    expect(run.result).toMatchObject({ kind: 'won', side: COMPUTER_SEAT, by: 'annihilation', cause: 'air_only' });
+    expect(run.ticks).toBe(1220);
+  }, 300_000);
+});
+
+describe('both clocks run out before one read, and one side reinforces after its own (GH-3316)', () => {
+  // Side 0's grace ends at tick 1,205, side 1's at 1,212, the room reads at 1,220. Side 0's reinforcement used to hand it the match.
+  it('is a mutual draw: the reinforcement does not undo side 0\u2019s loss', () => {
+    const run = play(REQ, (w) => {
+      const ground = w.typeOf.get('inf_squad');
+      const air = w.typeOf.get('heli_peten');
+      if (ground === undefined || air === undefined) throw new Error('the KDF roster has no inf_squad or heli_peten');
+      const sim = w.sim;
+      const real = sim.tick.bind(sim);
+      sim.tick = () => {
+        if (sim.tickCount === 5) leaveOnlyAHeli(w);
+        if (sim.tickCount === 12) {
+          sim.spawn(air, COMPUTER_SIDE, fx.from(29.5), fx.from(22.5));
+          for (let i = 0; i < sim.entityCount; i++) {
+            if (sim.state.alive[i] === 1 && sim.state.side[i] === COMPUTER_SIDE && sim.unitTypes[sim.state.typeIdx[i]].id !== 'heli_peten') sim.debugKill(i);
+          }
+        }
+        if (sim.tickCount === 1210) sim.spawn(ground, HUMAN_SEAT, fx.from(8.5), fx.from(9.5));
+        return real();
+      };
+    }, 1300);
+    expect(run.result).toEqual({ kind: 'draw', by: 'mutual' });
+    expect(run.ticks).toBe(1220);
+  }, 300_000);
+});
+
 describe('what the rule applies to', () => {
   it('an annihilation room switches the rule on at 1,200 ticks and a win-mode room does not', () => {
     const { config } = offlineMatch(REQ);

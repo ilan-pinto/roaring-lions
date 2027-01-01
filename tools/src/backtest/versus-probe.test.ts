@@ -360,10 +360,12 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // with the map's row taken out of `SARIM_BY_SEATS` those read back (watched).
     // Re-read for GH-3293 (foot teams have bodies): seedOf(0) = 1000 is the first of seeds 0-23 that differs, and the winner differs with it: side 0 at 1760 under
     // the room's table, side 1 at 3040 under the single-player one (seeds 12 and 22 differ too). Were seedOf(8): 1940 / 1800, side 0.
+    // Re-read for GH-3507 (faster missiles): seedOf(0) = 1000 is still the first of seeds 0-23 that differs, the same winner now: side 1 at 2880 ticks under the
+    // room's table, at 2380 under the single-player one (seeds 2, 12 and 22 differ too, 12 in its winner). Were side 0 at 1760 / side 1 at 3040.
     const seed = seedOf(0);
     expect(seed).toBe(1000);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1760 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3040 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 2880 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 2380 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 

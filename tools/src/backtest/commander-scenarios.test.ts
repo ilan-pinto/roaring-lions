@@ -29,8 +29,9 @@ describe('production: the seat queues units from its camp\'s line', () => {
 describe('zones: the seat takes and holds income zones', () => {
   it('with it, the seat holds zones for far more of the game than without it (zone-board samples held, every 5 s)', () => {
     // Seed 1 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s): on seed 0 the switch reads 221 against 112 now (under 2x); on seeds 1 to 7 it reads 311 against 47 (1), 296/55, 238/73, 243/68, 105/0, 200/40, 308/55.
-    const on = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: CAP });
-    const off = playGame(kdfEconomy, seedOf(1), { commander: 'slice1', capTicks: CAP, options: { zones: false } });
+    // Seed 0 since GH-3507 (faster missiles): on seed 1 the switch reads 257 against 195 now (under 2x), and on seeds 2 and 3 it is under 2x as well; on 0 and 4 to 7 it reads 257 against 99 (0), 268/86, 256/58, 287/89, 256/105.
+    const on = playGame(kdfEconomy, seedOf(0), { commander: 'slice1', capTicks: CAP });
+    const off = playGame(kdfEconomy, seedOf(0), { commander: 'slice1', capTicks: CAP, options: { zones: false } });
     expect(on.zoneSamplesHeld).toBeGreaterThan(off.zoneSamplesHeld * 2);
   }, 120_000);
 });
@@ -172,11 +173,11 @@ describe('slice 4: mass, then commit', () => {
 // commander has no level here, so it plays the flag as Hard does: an armoured guard and a raider that goes round.
 // Every tick below was read off the run; each comparison was seen red with the part's switch the other way.
 // Re-read on GH-3296 joined with dev (GH-3399, dev 6f887fff4). A seed changed only where the old one no longer showed its scenario; of seeds 0 to 23 on
-// rujm_sawda and wadi_tarfan the new ones do. Read once more on GH-3293 (teams on foot have bodies, so the fights re-toss), by the same rule, on seeds 0 to 23. A raided room that ends by annihilation before the old tick shows nothing about a guard or a late raider.
+// rujm_sawda and wadi_tarfan the new ones do. Read once more on GH-3293 (teams on foot have bodies, so the fights re-toss), by the same rule, on seeds 0 to 23; and on GH-3507 (faster missiles) too. A raided room that ends by annihilation before the old tick shows nothing about a guard or a late raider.
 const flagRoom = (map: string): Cell => ({ map, matchup: 'mirror', winMode: 'flag', commanderSeat: 1, baseline: 'rush' });
 
 describe('the flag: the raider goes round the fight and takes a flag nobody stands on', () => {
-  const games: [string, number, number][] = [['rujm_sawda', 1, 5020], ['rujm_sawda', 2, 5020], ['rujm_sawda', 3, 5020], ['wadi_tarfan', 2, 5120], ['wadi_tarfan', 4, 7520], ['wadi_tarfan', 3, 5120]];
+  const games: [string, number, number][] = [['rujm_sawda', 1, 5020], ['rujm_sawda', 2, 5020], ['rujm_sawda', 3, 5020], ['wadi_tarfan', 5, 5220], ['wadi_tarfan', 7, 5120], ['wadi_tarfan', 3, 5520]];
 
   it('against a force that marches out and leaves its flag, the seat wins by the flag; with the task off, no raider, or a raider sent straight, the same game is decided by the fight', () => {
     for (const [map, n, tick] of games) {
@@ -196,7 +197,7 @@ describe('the flag: the raider goes round the fight and takes a flag nobody stan
 describe('the flag: a guard and an answer keep a raider\'s count from running', () => {
   // The other seat is the commander with the flag task: it sends a raider round the fight, as above.
   // [map, seed, the tick the flag falls with neither a guard nor an answer (the task off)].
-  const games: [string, number, number][] = [['rujm_sawda', 0, 5020], ['rujm_sawda', 1, 5020], ['rujm_sawda', 4, 5020], ['wadi_tarfan', 1, 5120]];
+  const games: [string, number, number][] = [['rujm_sawda', 1, 5020], ['rujm_sawda', 2, 5020], ['rujm_sawda', 4, 5020], ['wadi_tarfan', 1, 4920]];
 
   it('a seat that does not play the flag loses it to that raider; with its armoured guard the room is decided by the fight, well after', () => {
     for (const [map, n, bare] of games) {
@@ -211,8 +212,8 @@ describe('the flag: a guard and an answer keep a raider\'s count from running', 
   it('with no guard, the two called back from the field reach the ground in time in some rooms and not in others', () => {
     // [map, seed, winner, by, tick]. The first three: the answer alone kept the flag (in the third the seat lost the fight, not the flag). The last two: it fell before the two arrived.
     const read: [string, number, string, string, number][] = [
-      ['wadi_tarfan', 4, 'commander', 'annihilation', 6880], ['wadi_tarfan', 1, 'commander', 'annihilation', 5520], ['rujm_sawda', 3, 'baseline', 'annihilation', 6340],
-      ['rujm_sawda', 1, 'baseline', 'objective/flag', 5020], ['rujm_sawda', 7, 'baseline', 'objective/flag', 5020],
+      ['wadi_tarfan', 4, 'commander', 'annihilation', 6160], ['wadi_tarfan', 1, 'commander', 'annihilation', 6340], ['rujm_sawda', 3, 'baseline', 'annihilation', 6940],
+      ['rujm_sawda', 1, 'baseline', 'objective/flag', 5020], ['rujm_sawda', 4, 'baseline', 'objective/flag', 5020],
     ];
     for (const [map, n, winner, by, tick] of read) {
       const r = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', options: { flagGuard: 'none' }, opponent: {} });
@@ -224,7 +225,7 @@ describe('the flag: a guard and an answer keep a raider\'s count from running', 
     const soft = playGame(flagRoom('rujm_sawda'), seedOf(11), { commander: 'slice1', options: { flagGuard: 'cheapest' }, opponent: {} });
     expect([soft.winner, soft.by, soft.ticks]).toEqual(['baseline', 'objective/flag', 5080]);
     const hard = playGame(flagRoom('rujm_sawda'), seedOf(11), { commander: 'slice1', opponent: {} });
-    expect([hard.by, hard.ticks]).toEqual(['annihilation', 6760]);
+    expect([hard.by, hard.ticks]).toEqual(['annihilation', 6740]);
   }, 240_000);
 });
 
@@ -232,7 +233,7 @@ describe('the flag: a raider that leaves later takes the flag later', () => {
   // Medium's options, as literals: with the rest of its table, a raider round the fight from 255 s on the room clock and the cheapest unit on guard.
   // The other end is `rush`. [map, seed, the tick the flag falls to the late raider, the tick it falls to one that leaves at once].
   const late = { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1, flagRaid: 'round', flagRaidFromSeconds: 255, flagGuard: 'cheapest' } as const;
-  const games: [string, number, number, number][] = [['rujm_sawda', 2, 7360, 5260], ['rujm_sawda', 5, 7360, 5260], ['wadi_tarfan', 1, 6680, 4980], ['wadi_tarfan', 3, 6680, 4980]];
+  const games: [string, number, number, number][] = [['rujm_sawda', 2, 7360, 5260], ['rujm_sawda', 5, 7360, 5260], ['wadi_tarfan', 1, 6680, 4980], ['wadi_tarfan', 2, 6680, 4980]];
 
   it('the same room is won by the flag both ways, 1,700 to 2,100 ticks apart', () => {
     for (const [map, n, lateTick, atOnceTick] of games) {

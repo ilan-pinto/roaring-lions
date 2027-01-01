@@ -203,7 +203,11 @@ export const jn3Plan: Plan = (sim, rt, ids, at) => {
       }
       for (const d of aliveOf(sim, demo)) {
         const own = mineOf.get(d);
-        if (own !== undefined && standing.includes(own)) continue;
+        if (own !== undefined && standing.includes(own)) {
+          // GH-3507: a squad that broke has lost its order, and once it rallies with none it levels the house it stands beside (six Conduct of the ten).
+          if (sim.state.moving[d] === 0 && sim.state.demoTarget[d] !== own) sim.queueCommand({ kind: 'demolish', ids: [d], structure: own });
+          continue;
+        }
         const next = standing.find((st) => !taken.has(st));
         if (next === undefined) continue;
         taken.add(next);
@@ -257,6 +261,8 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
   for (let s = 1; s < 300; s += 6)
     at(s, () => {
       if (!tubeBought && rt.requestBuild('mortar_team')) tubeBought = true;
+      // GH-3507: with the rifles down to one squad the next buy is rifles, once two engineer squads stand: engineers sent to the vents alone are shot there.
+      else if (aliveOf(sim, [...squads, ...added]).length < 2 && aliveOf(sim, [...yah, ...spare]).length >= 2) rt.requestBuild('inf_squad');
       else if (aliveOf(sim, [...yah, ...spare]).length < 3) rt.requestBuild('yahalom_squad');
       else if (aliveOf(sim, [...squads, ...added]).length < 5 && rt.requestBuild('inf_squad')) void 0;
       for (const q of ids('inf_medic_squad')) if (!medic.includes(q)) added.add(q);
@@ -361,7 +367,7 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
       const [r, vx, vy] = next;
       const t0 = r === 1 ? bAt : aAt;
       const stockDown = r === 1 ? down('b') : down('a1', 'a2');
-      if ((r === 1 && !lee.every((i) => sim.state.alive[i] !== 1)) || !(stockDown || s >= t0 + 50)) {
+      if ((r === 1 && s < t0 + 110 && !lee.every((i) => sim.state.alive[i] !== 1)) || !(stockDown || s >= t0 + 50)) {
         // Not yet: the engineers wait behind the rifles, out of the house cell's reach. GH-3494: for the last route that is beside the vent they
         // have just brought down, on the hamlet's side. Sent back south they crossed the north wave (Harder, seed 8: all three squads lost).
         const [hx, hy] = r === 1 ? [25.5, 32.5] : [20.5, 15.5];

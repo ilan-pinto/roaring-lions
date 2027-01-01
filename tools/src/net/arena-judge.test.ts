@@ -111,7 +111,8 @@ describe('--judge', () => {
     // reload, GH-982, made seat 0 win both games there; then seed 3, until tel_marum's friendly seat moved to (26,45), GH-990.)
     // Seed 24 since GH-2750 (anti-armour weapons rank each seat's unarmed D9 at its plain distance): seed 4 now ends seat 1 / seat 1. Of first-seed 0..63 at pace 40
     // cap 2400 rush wins from both seats on 24, 44 and 62 only (none of 0..15).
-    const argv = ARGV.map((v, i) => (ARGV[i - 1] === '--first-seed' ? '24' : ARGV[i - 1] === '--cap-ticks' ? '2400' : v));
+    // Seed 4 since GH-3507 (faster missiles): 24 now ends the other way round. Of first-seed 0..63 at pace 40 cap 2400 rush wins from both seats on 4, 9, 21, 28 and 61.
+    const argv = ARGV.map((v, i) => (ARGV[i - 1] === '--first-seed' ? '4' : ARGV[i - 1] === '--cap-ticks' ? '2400' : v));
     const plain = outDir();
     const judged = outDir();
     const a = await runArena([...argv, '--out', plain], quiet);

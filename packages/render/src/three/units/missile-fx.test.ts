@@ -60,9 +60,9 @@ describe('MissileFx', () => {
   it('reports a landing on the frame the flight ends, and keeps the trail after it', () => {
     const fx = new MissileFx();
     fx.setLook(TRAIL, resolve);
-    fx.launch(LAUNCH); // 8 tiles at 4 tiles/s: 39 ticks = 1.95 s = 124.8 frames of 1/64
+    fx.launch(LAUNCH); // 8 tiles at 6 tiles/s: 26 ticks = 1.30 s = 83.2 frames of 1/64
     let landings = 0;
-    for (let f = 0; f < 124; f++) landings += fx.step(1 / 64, TRACK, null, 0, 0).length;
+    for (let f = 0; f < 83; f++) landings += fx.step(1 / 64, TRACK, null, 0, 0).length;
     expect(landings).toBe(0);
     landings += fx.step(1 / 64, TRACK, null, 0, 0).length;
     expect(landings).toBe(1);

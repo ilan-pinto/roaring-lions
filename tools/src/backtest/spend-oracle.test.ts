@@ -1,5 +1,5 @@
 // GH-1387: the oracle for every mission in SPEND_BOUND (design section 8, C1): with every build, support and works spend refused, the winning plan does
-// NOT win, on any of the seeds below; and the same plan with nothing refused DOES win on all of them. The two halves are the proof that the purse
+// NOT win on four of the five seeds below at least (a rare seed wins with nothing bought, counted further down); and the same plan with nothing refused DOES win on all of them. The two halves are the proof that the purse
 // binds: a plan that wins either way proves nothing, and one that loses either way proves a broken plan. The refusal is the probe's own (`installRefusal`),
 // installed on the real `MissionRuntime` for the length of one run and put back after it, so no other test in the process sees it.
 import { MissionRuntime } from '@lions/sim';
@@ -47,10 +47,13 @@ describe('Bir Tarsha II is bound by the purse (SPEND_BOUND)', () => {
     expect(results('bir_tarsha_2_foothold', false).map((r) => r.result)).toEqual(SEEDS.map(() => 'victory'));
   });
 
-  it('with every spend refused the plan wins on NO seed: it runs out the clock (withdrawn), and the refusal did bite (spends refused on every seed)', { timeout: 180_000 }, () => {
+  // GH-3507: "on NO seed" was true of these five and not of the mission. With nothing bought it was won on 3 of 100 seeds (28, 45 and 72) at the old
+  // missile speeds and is won on 2 of 100 (1, one of the five, and 38) at the new. So one of the five may be won.
+  it('with every spend refused the plan loses on four seeds of five at least: it runs out the clock (withdrawn), and the refusal did bite (spends refused on every seed)', { timeout: 180_000 }, () => {
     const rs = results('bir_tarsha_2_foothold', true);
-    expect(rs.map((r) => r.result)).toEqual(SEEDS.map(() => 'defeat'));
-    expect(rs.map((r) => r.cause)).toEqual(SEEDS.map(() => 'withdrawn'));
+    const lost = rs.filter((r) => r.result === 'defeat');
+    expect(lost.length).toBeGreaterThanOrEqual(SEEDS.length - 1);
+    expect(lost.map((r) => r.cause)).toEqual(lost.map(() => 'withdrawn'));
     for (const r of rs) expect(r.refused).toBeGreaterThan(0);
   });
 });

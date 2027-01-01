@@ -12,10 +12,11 @@
   "properties": {
     "people": {
       "type": "object",
-      "description": "The two named voices `say.speaker` can attribute a line to. `net` and `enemy` are not people on this roster -- the HUD names them literally (NET, ENEMY) rather than looking them up here.",
+      "description": "The three named voices `say.speaker` can attribute a line to. `gal` (GH-2176) is the watchkeeper who takes the board; she has a plate and, until her portrait is made, no portrait. `net` and `enemy` are not people on this roster -- the HUD names them literally (NET, ENEMY) rather than looking them up here.",
       "required": [
         "shai",
-        "idit"
+        "idit",
+        "gal"
       ],
       "additionalProperties": false,
       "properties": {
@@ -23,6 +24,9 @@
           "$ref": "#/$defs/person"
         },
         "idit": {
+          "$ref": "#/$defs/person"
+        },
+        "gal": {
           "$ref": "#/$defs/person"
         }
       }

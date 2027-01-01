@@ -18,8 +18,17 @@ export const bt2Plan: Plan = (sim, rt, ids, at) => {
   let builtD9 = false;
   const seen = new Set<number>([...squads, ...ids('inf_medic_squad'), ...guns, ...ids('mortar_team')]);
   const alive = (l: number[]): number[] => l.filter((i) => sim.state.alive[i] === 1);
-  for (let s = 5; s < 400; s += 10)
+  // GH-3507. What the plan could not get out of, at any missile speed (11 of 600 fresh seeds lost at the old one and 24 at the new; 5 and 9 with what follows): a Kornet knocks the Lavi's gun out and nobody else
+  // sees the post that is left, or a cell of the last push stands in the gate zone after 420 s, when the orders used to stop. A run in that trouble keeps its orders, and its
+  // camp keeps buying, until 800 s. A run without it gets not one order more than before.
+  const postsLeft = (): number[] => foesIn(sim, [0, 28, 48, 10], ['atgm_cell']).filter((i) => ['atgm_cell', 'mortar_crew'].includes(sim.unitTypes[sim.state.typeIdx[i]].id));
+  const inTheGate = (): number[] => foesIn(sim, [15, 30, 18, 8], ['rpg_team', 'atgm_cell', 'charge_squad']);
+  const trouble = (): boolean => rt.objectiveStatus('hold_the_gate') !== 'complete' && (!cleared || inTheGate().length > 0);
+  let cleared = false;
+  const gunOut = (): boolean => armour.every((i) => sim.state.alive[i] !== 1 || sim.state.firepowerKilled[i] === 1);
+  for (let s = 5; s < 800; s += 10)
     at(s, () => {
+      if (s >= 400 && !trouble()) return;
       // The camp saves for a D9 first (the terminal's garrison is dug out by the blade, not shelled), then buys squads.
       if (ids('dozer_d9').length === 0 && !builtD9) { if (rt.requestBuild('dozer_d9')) builtD9 = true; } else rt.requestBuild('inf_squad');
       const fresh: number[] = [];
@@ -30,22 +39,40 @@ export const bt2Plan: Plan = (sim, rt, ids, at) => {
   at(70, () => sim.queueCommand({ kind: 'move', ids: alive(feet), ...M(24.5, 22.5) }));
   // The Lavi and the sniper step out to the cross road's south edge, where the missile teams on the fence road are inside their sight (the Lavi sees 12, the sniper 16, a Kornet reaches 14).
   at(60, () => sim.queueCommand({ kind: 'move', ids: alive([...armour, ...ids('sniper_team')]), ...M(24.5, 26.5) }));
-  let cleared = false;
   // From 60 s, the tick the step-out is ordered, not 75 (GH-1889 T1). An accepted `attack` takes over the shooter's movement, so on a seed where the guns can already focus a
   // missile team at 60 s they fight from where they stand instead of stepping out. A turret that must traverse spends its first rounds swinging between the structure and the
   // nearest man, and a missile team given those 15 s puts a second Kornet on the Lavi (seed 2 on the B+C held prototype; with 75, 26 of 30 even with the fallback below).
-  for (let s = 60; s < 420; s += 5)
+  for (let s = 60; s < 800; s += 5)
     at(s, () => {
+      if (s >= 420 && !trouble()) return;
       // (Nothing south of y 38 is shot at: a round there lands in the flagged Badlands.)
       const hostile = foesIn(sim, [0, 22, 48, 16], ['atgm_cell', 'mortar_crew', 'rpg_team', 'charge_squad']);
       if (hostile.length > 0) sim.queueCommand({ kind: 'attack', ids: alive(guns), target: hostile[0] });
       // The D9 waits on the cross road from the moment the camp has built it; the gap is its job once the missile teams are down.
       if (!cleared) sim.queueCommand({ kind: 'move', ids: alive(ids('dozer_d9')), ...M(24.5, 20.5) });
-      const posts = foesIn(sim, [0, 28, 48, 10], ['atgm_cell']).filter((i) => ['atgm_cell', 'mortar_crew'].includes(sim.unitTypes[sim.state.typeIdx[i]].id));
+      const posts = postsLeft();
       // GH-1889 T1: a missile post still standing late (the Lavi knocked out, or one it never got a round on) is the squads' to take, or the gate is never reached.
       if (!cleared && s >= 300 && posts.length > 0 && s % 10 === 0) {
         const p = posts[0];
-        sim.queueCommand({ kind: 'attackMove', ids: alive(ids('inf_squad')), x: sim.state.posX[p], y: sim.state.posY[p] });
+        const go = alive(ids('inf_squad'));
+        // GH-3507: from 420 s they close on it, by a plain move to five tiles, and shoot from there. On an attack-move they stop ten tiles out to return fire, and the
+        // last man of a post shot five squads there, one after the other as the camp made them (Easier, seed 9).
+        const near = go.filter((i) => sim.canFocus(i, p) && Math.hypot(Number(sim.state.posX[i] - sim.state.posX[p]), Number(sim.state.posY[i] - sim.state.posY[p])) / 65536 < 6.5);
+        if (s < 420) sim.queueCommand({ kind: 'attackMove', ids: go, x: sim.state.posX[p], y: sim.state.posY[p] });
+        else {
+          const [px, py] = [Number(sim.state.posX[p]) / 65536, Number(sim.state.posY[p]) / 65536];
+          if (near.length > 0) sim.queueCommand({ kind: 'attack', ids: near, target: p });
+          sim.queueCommand({ kind: 'move', ids: go.filter((i) => !near.includes(i)), ...M(px + (px > 24 ? 3 : -3), py - 4) });
+        }
+      }
+      // With the Lavi's gun out the sniper goes to look for the post himself, to nine tiles from it, and the tube comes up behind him: only for a post in the east half, since a round
+      // on the west one lands in the flagged safe quarter.
+      if (!cleared && posts.length > 0 && s % 10 === 0 && gunOut()) {
+        const [px, py] = [Number(sim.state.posX[posts[0]]) / 65536, Number(sim.state.posY[posts[0]]) / 65536];
+        const short = (d: number): { x: number; y: number } => { const k = d / Math.hypot(24.5 - px, 22.5 - py); return M(px + (24.5 - px) * k, py + (22.5 - py) * k); };
+        const scout = alive(ids('sniper_team'));
+        if (scout.length > 0 && !sim.canFocus(scout[0], posts[0])) sim.queueCommand({ kind: 'move', ids: scout, ...short(9) });
+        if (px > 24) sim.queueCommand({ kind: 'move', ids: alive(ids('mortar_team')), ...short(12) });
       }
       if (!cleared && s > 170 && posts.length === 0 && foesIn(sim, [0, 0, 48, 34]).length === 0) {
         cleared = true;
@@ -58,7 +85,9 @@ export const bt2Plan: Plan = (sim, rt, ids, at) => {
         // While anything of theirs stands in the gate zone the force closes on it (a D9 alone at the terminal does not last); otherwise the squads wait on the cross road, east of the
         // safe quarter, and the Lavi and the sniper stand clear of the west post: a round at it lands in the flagged safe quarter (5 Conduct a time).
         // Nothing south of the terminal's far wall (y 38) is engaged: a round there lands in the flagged Badlands.
-        const near = foesIn(sim, [15, 30, 18, 8], ['rpg_team', 'atgm_cell', 'charge_squad']);
+        const near = inTheGate();
+        // With the Lavi's gun out the tube does its work on whoever stands in the gate zone, from the cross road.
+        if (near.length > 0 && s % 10 === 0 && gunOut()) sim.queueCommand({ kind: 'move', ids: alive(ids('mortar_team')), ...M(25.5, 23.5) });
         if (near.length > 0) {
           // Each shooter takes the first one the sim lets it focus (an RPG team in the rubble kills the D9 if nobody does); with none in view the force closes on the terminal.
           let focused = false;

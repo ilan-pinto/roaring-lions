@@ -54,7 +54,7 @@ import { FWD_TICKS, forwardDrive, forwardWorld } from './runtime-forward-world.t
 import { GATE_WORLD_TICKS, gateWorld, runGateWorld } from './gate-world.test-helper';
 import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fire-world.test-helper';
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
-import { FIELD_BUDGET_BACK_TICK, FIELD_BUDGET_ORDER_TICK, FIELD_BUDGET_WORLD_TICKS, fieldBudgetWorld } from './field-budget-world.test-helper';
+import { FIELD_BUDGET_BACK_TICK, FIELD_BUDGET_ORDER_TICK, FIELD_BUDGET_WORLD_TICKS, fieldBudgetWorld, runLoneOrderWorld } from './field-budget-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
@@ -1306,7 +1306,8 @@ describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
 // rule; say why in the commit that moves it. MOVED 2026-12-22 (GH-2946, the lead's ruling of 22 Dec: men a round wounds survive that same round) to
 // 1730017319: the rocket's hit, the drone's strike and the cluster's burst no longer kill the men they drop on the tick they fall, so the
 // replay forks from the first such round (the rocket's, tick 241). The three counts below went from 1, 4 and 2 same-round kills to none.
-const SPLASH_WOUNDED_PIN = 1730017319;
+// MOVED 2027-01-01 (GH-3507, the lead's ruling of 1 Jan: faster missiles) to 2251518611: a shoulder-fired rocket flies at 8 tiles a second, 6 before, so each lands nine ticks sooner.
+const SPLASH_WOUNDED_PIN = 2251518611;
 
 describe('determinism of a splash on men who can be wounded (1,200-tick replay, GH-2973)', () => {
   it('two runs from the seed agree, and every kind of round drops men whom its own splash then reaches', () => {
@@ -1317,7 +1318,7 @@ describe('determinism of a splash on men who can be wounded (1,200-tick replay, 
     expect(a.downBy).toEqual({ '3': 2, '4': 2, '5': 4 });
     // The last man each drops, by tick: the cluster's burst lands at 813, so the run leaves 387 ticks of margin past it for a
     // change that only delays a round. Past that margin, re-scan the seed (the helper says how) rather than loosen a count.
-    expect(a.lastDown).toEqual({ '3': 743, '4': 813, '5': 185 });
+    expect(a.lastDown).toEqual({ '3': 734, '4': 813, '5': 185 });
     // Killed by a splash on the tick they fell, by whose. Before GH-2946: the rocket's own hit 1, the drone's strike 4, and 2 by a later
     // bomblet of the burst that dropped them. Now none: a round's splash, a kamikaze's and a whole salvo of bomblets are bounded to the men
     // who stood there before the round (each mutation of those bounds turns this red). This is the path.
@@ -1872,7 +1873,8 @@ function apsStockWorld(seed: number): { hash: number; engagements: number; reser
 
 // APS_STOCK_WORLD_PIN: born 2026-11-05 (GH-884), read from the first run. It moves when an APS stock rule
 // (draw, rearm, quiet, aura refill) or the fold of its two columns changes; say why in the commit that moves it.
-const APS_STOCK_WORLD_PIN = 2293006654;
+// Was 2293006654. A guided missile flies at 6 tiles a second, 4 before (GH-3507).
+const APS_STOCK_WORLD_PIN = 3685127194;
 
 describe('determinism of an APS stock world (1600-tick replay, GH-884)', () => {
   it('two runs from the seed agree, and the run draws the reserve down and gets a round back on quiet', () => {
@@ -2057,8 +2059,8 @@ function fieldBudgetWorldRun(): { hash: number; queued: number[] } {
   return { hash: w.sim.hash(), queued };
 }
 
-// FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, its split, the lists, the drain or
-// their fold changes; say why in the commit that moves it. Moved 31 Dec 2026 from 2027923252: the budget doubled, and the world's
+// FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, its split, the lists or the drain
+// changes (not their fold: it is read when they are empty; `LONE_ORDER_WORLD_PIN` below sees that); say why in the commit that moves it. Moved 31 Dec 2026 from 2027923252: the budget doubled, and the world's
 // map doubled with it (64 x 64 to 128 x 64), so a side still builds 32 a tick and the lists still fill. With the budget at 1e12 (spreading off) the queue never fills and the pin reads otherwise.
 const FIELD_BUDGET_WORLD_PIN = 2751196980;
 
@@ -2077,6 +2079,30 @@ describe('determinism of a world that fills the field-build budget (500-tick rep
 });
 
 // ---------------------------------------------------------------------------------------------
+// LONE_ORDER_WORLD_PIN (GH-3484): a NEW pin, not a moved one. 200 units, an order each in one tick, then a patrol of all 200: the replay in
+// which a unit stands with its order until its own path is built, and in which a patrol's legs share their search for a free tile. The world is
+// `loneOrderWorld` in `field-budget-world.test-helper.ts`. Its hash is folded on every tick a unit waits, so it is also the one pin that sees the deferred lists'
+// block of hash() (`FIELD_BUDGET_WORLD_PIN` is read once, at the end, when the lists are empty).
+//
+// LONE_ORDER_WORLD_PIN: born 2026-12-31 (GH-3484), read from the first run. It moves when the budget, its split, the lists, their fold, the
+// stand or the patrol's search changes; say why in the commit that moves it.
+const LONE_ORDER_WORLD_PIN = 1426103233;
+
+describe('determinism of 200 units with an order each, and of their patrol (700-tick replay, GH-3484)', () => {
+  it('two runs from the seed agree, and units stand waiting for a path after both', () => {
+    const a = runLoneOrderWorld();
+    expect(runLoneOrderWorld()).toEqual(a);
+    // The order tick queues side 0's 127 and side 1's 7; both sides are served by the fourth tick after, and so again for the patrol.
+    expect(a.waited).toEqual([[10, 134], [11, 95], [12, 63], [13, 25], [300, 134], [301, 95], [302, 63], [303, 31]]);
+    expect(a.stood).toBe(134);
+  });
+
+  it('the pinned hash', () => {
+    expect(runLoneOrderWorld().hash).toBe(LONE_ORDER_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // IDLE_WALL_WORLD_PIN (GH-2008, the sim-guard review of PR 1937): a NEW pin, not a moved one. No other replay in this file stands an
 // UNORDERED unit beside a wall, so before it a regression that let an idle, goal-less unit cut a wall again (the GH-1907 bug) moved no
 // pin; only the playtest ladder saw it. The world is `idle-wall-world.test-helper.ts`'s, 1,800 ticks: an idle RPG team a tile from a sealed
@@ -2090,7 +2116,8 @@ describe('determinism of a world that fills the field-build budget (500-tick rep
 
 // IDLE_WALL_WORLD_PIN: born 2026-12-03 (GH-2008), read from the first run. It moves when the breach rule, or anything it reads, changes;
 // say why in the commit that moves it.
-const IDLE_WALL_WORLD_PIN = 216357335;
+// Was 216357335. A shoulder-fired rocket flies at 8 tiles a second, 6 before (GH-3507).
+const IDLE_WALL_WORLD_PIN = 508959653;
 
 describe('determinism of an idle unit beside a wall (1,800-tick replay, GH-2008)', () => {
   it('two runs agree; the idle and the arrived unit never fire on the fence, and the control does cut it', () => {
@@ -2326,7 +2353,9 @@ describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
 // a clock, a reset, the hp rate) or the fold of its four columns changes; say why in the commit that moves it.
 // Moved 2026-12-22 (GH-2951), 534926874 -> 3211165037: a repairer in place now has its goal where it stands (`stepRepairers`), and the
 // world's repairers come into place, so their `goalX`/`goalY` fold differently. Nothing else in the world moved; S2 is unshipped (epoch 10).
-const REPAIR_WORLD_PIN = 3211165037;
+// Moved 2026-12-31 (GH-3451), 3211165037 -> 4033117549: a stuck hull its crew puts right, and which has no order, now has its goal where
+// it stands (`stepFieldFix`). With that one line out the old number comes back; no other pin in this file moves.
+const REPAIR_WORLD_PIN = 4033117549;
 
 describe('determinism of a repair world (3,400-tick replay, GH-10 S2)', () => {
   it('two runs agree, and the run holds a repairer hit, a reset, a hull move, a hand-over and the three steps in order', () => {

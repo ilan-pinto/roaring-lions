@@ -20,7 +20,7 @@ import {
 import { stallHintLine, stallStart, stallStep, tickIsActive } from './ui/stall-hint';
 import { nameKind, type NamesJson } from './names';
 import { applyRosterCarryover } from './roster-carryover';
-import { attachedFor } from './attached-force';
+import { attachedFor, isMedicUnit } from './attached-force';
 import { logDestroyed, logMissionEvent, logWoundEvacuated, newMissionLog, type MissionLog } from './mission-log';
 import { lostRecordFor, predecessorOf } from './roster-lost';
 import {
@@ -2417,6 +2417,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       plate: commanderData.people.idit.plate,
       portrait: commanderPortraitUrl(commanderData.people.idit.portrait),
     },
+    ...(commanderData.people.gal
+      ? {
+          gal: {
+            name: commanderData.people.gal.name,
+            plate: commanderData.people.gal.plate,
+            portrait: commanderPortraitUrl(commanderData.people.gal.portrait),
+          },
+        }
+      : {}),
     enemy: {
       portrait: commanderPortraitUrl(villainPortrait(commanderData, enemyRegion?.id)),
     },
@@ -3032,7 +3041,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? withWoundedTypes(missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), woundsOf)
     : versusRoom
       // A versus room fields its two factions' forces and nothing else.
-      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.swapsBySide), woundsOf)
+      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.swapsBySide, versusWorld?.medicBySide), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
         : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);
@@ -3372,6 +3381,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             beats: m.briefing ? briefingBeats(m.briefing) : [],
             sections,
             objectives: glanceObjectives,
+            timeLimitS: (m as { time_limit_s?: number }).time_limit_s,
             roe: m.roe,
             zoneName: briefPlaces.zone,
           }),
@@ -3384,7 +3394,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             zoneName: briefPlaces.zone,
           }),
           // From the RESOLVED force, the array `loanedForce` indexes (GH-183).
-          attached: attachedFor(m.starting_force ?? [], loanedForce, unitName),
+          attached: attachedFor(m.starting_force ?? [], loanedForce, unitName, (id) => isMedicUnit(units[id as keyof typeof units] as { abilities?: string[] } | undefined)),
           unitName,
         };
       })()
@@ -7394,7 +7404,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                 name: localizedUnit(u).name ?? u.id,
                 unlock: kdfUnlockGate(u, boughtUnits),
               }));
-            const tier = tierLine(runtime.stars);
+            const tier = tierLine(runtime.stars, mission);
             const promotion = mev.result === 'victory' ? promotionAfter(commanderData, worldData, missionId) : null;
             // The end of the war: said on the report of the victory that
             // finished the campaign, and never again (`campaign-close.ts`).

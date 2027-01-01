@@ -247,11 +247,11 @@ describe('emitAlongShell (GH-85)', () => {
   it('never lays the same stretch twice, and a zero-time repaint lays nothing', () => {
     const pool = new TrailPool(64);
     const s = spawnShell(0, 0, 10, 0, 0, 'rocket');
-    s.t = 1;
+    s.t = s.duration * 0.5; // 5 of its 10 tiles, whatever its speed
     const first = emitAlongShell(pool, s, rocketLook(), shellY);
     expect(first).toBeGreaterThan(0);
     expect(emitAlongShell(pool, s, rocketLook(), shellY)).toBe(0);
-    s.t = 1.4;
+    s.t = s.duration * 0.7;
     const more = emitAlongShell(pool, s, rocketLook(), shellY);
     expect(more).toBeGreaterThan(0);
     expect(pool.live).toBe(first + more);

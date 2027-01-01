@@ -2844,6 +2844,19 @@ const ummZeitoun3Plan: Plan = (sim, rt, ids, at) => {
       if (westAlive || party.length >= 3) sim.queueCommand({ kind: 'attackMove', ids: foot, ...M(6, 25) });
       else if (party.length) sim.queueCommand({ kind: 'move', ids: party, ...M(13, 33) });
     });
+  // GH-3507: the east horn had no such follow-up. Its last re-press is at 270 s, so a run that had lost the AT team, the mortar and the Namer's gun by then left the Lavi and
+  // one squad in cover looking at each other until the 840 s limit (one seed of 200 at the old missile speeds). From 290 s the camp buys rifles and a tube for it as it does
+  // for the west, once the west is down, and they go up with the Lavi.
+  for (let when = 290; when <= 820; when += 10)
+    at(when, () => {
+      if (rt.objectiveStatus('kill_the_east_horn') === 'complete' || rt.objectiveStatus('kill_the_west_horn') !== 'complete') return;
+      const foot = living(sim, new Set<number>()).filter((i) => footTypes.has(sim.unitTypes[sim.state.typeIdx[i]].id));
+      if (!foot.some((i) => sim.unitTypes[sim.state.typeIdx[i]].id === 'mortar_team')) void rt.requestBuild('mortar_team');
+      else void rt.requestBuild('inf_squad');
+      if (when % 30 !== 0) return;
+      if (foot.length >= 3) sim.queueCommand({ kind: 'attackMove', ids: [...foot, ...ids('mbt_lavi')], ...M(42, 25) });
+      else if (foot.length) sim.queueCommand({ kind: 'move', ids: foot, ...M(35, 32) });
+    });
   // The street squad is held on the square: an attackMove runs on after whatever it is shooting at, and
   // the first version of this plan followed a retreating picket out of the north gate.
   for (let when = 30; when <= 250; when += 25) at(when, () => sim.queueCommand({ kind: 'attackMove', ids: hamletInfantry, ...M(24, 26) }));
@@ -4529,7 +4542,10 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // playtest of its base (dev 1676c8bc8, seed 424242). One mission moves: beit_sahwan_breach 190 -> 200, the loaned medic squad survives. Over the 30 swept seeds the plan's own losses do not move (3.23 a run
 // with and without the wire). Stars (113) did not move. Was 11269. `CAMPAIGN_CREDITS` moves with it. No `min_win_seconds` floor moved.
 // epoch-close (epoch 12): -128, 11279 -> 11151 (GH-3293: teams on foot have bodies). Moved: beit_sahwan_4_subterranean: 230 -> 220; beit_sahwan_breach: 200 -> 190; bir_tarsha_2_foothold: 164 -> 174; bir_tarsha_4_clearance: 295 -> 305; deir_amun_2_foothold: 247 -> 237; ein_qasab_3_buildup: 155 -> 145; jurf_nadi_2_foothold: 185 -> 165; jurf_nadi_3_clearance: 200 -> 199; mina_sahil_2_clearance: 210 -> 226; qarn_hadid_2_foothold: 220 -> 210; qarn_hadid_3_clearance: 219 -> 206; qasr_liwan_4_clearance: 230 -> 220; tel_marum_2_foothold: 218 -> 228; umm_zeitoun_1_recon: 248 -> 238; umm_zeitoun_2_buildup: 240 -> 230; umm_zeitoun_3_clearance: 290 -> 280; umm_zeitoun_4_clearance: 245 -> 225; wadi_halam_5_depot: 200 -> 170. Was 11279. `CAMPAIGN_CREDITS` moves with it.
-const LADDER_CREDITS = 11151;
+// epoch-close (epoch 13): -20, 11151 -> 11131 (a unit built at a camp takes the exit if nobody stands there, else the nearest clear place beside it (GH-3294), where every build used to appear on the one exit tile. Missions with a camp play differently. No golden pin, snapshot row, tuning export or content file moved, so the fingerprint is unmoved; epoch 13 has not been released, so the epoch stays.). Moved: deir_amun_2_foothold: 237 -> 247; jurf_nadi_4_subterranean: 225 -> 195. Was 11151. `CAMPAIGN_CREDITS` moves with it.
+// epoch-close (epoch 13): -16, 11131 -> 11115 (squads leaving a vehicle, an aircraft on the ground or a building each take the spot they used to take if nobody stands there, else the nearest clear place beside it (GH-3295), by the rule GH-3294 uses at a camp. Units coming up a tunnel still share one spot. No golden pin, snapshot row, tuning export or content file moved, so the fingerprint is unmoved; epoch 13 has not been released, so the epoch stays.). Moved: beit_sahwan_breach: 190 -> 200; bir_tarsha_3_clearance: 195 -> 185; mina_sahil_2_clearance: 226 -> 210. Was 11131. `CAMPAIGN_CREDITS` moves with it.
+// epoch-close (epoch 13): +51, 11115 -> 11166 (guided missiles fly at 6 tiles a second (4 before), shoulder-fired rockets at 8 (6) and battery rockets at 7 (5), on both sides (GH-3507). A round in flight is saved with the ticks it has left and every mission with missiles plays differently. Bir Tarsha II may run 930 s (900 before). Three golden pins move for the speeds alone; epoch 13 has not been released, so the epoch stays.). Moved: beit_sahwan_breach: 200 -> 190; ein_qasab_3_buildup: 145 -> 160; jurf_nadi_3_clearance: 199 -> 205; umm_zeitoun_2_buildup: 230 -> 240; umm_zeitoun_4_clearance: 225 -> 255. Was 11115. `CAMPAIGN_CREDITS` moves with it.
+const LADDER_CREDITS = 11166;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {

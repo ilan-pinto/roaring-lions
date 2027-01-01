@@ -220,12 +220,13 @@ const LADDER_RULING = 'lead, 27 Dec 2026 ("Accept them")';
  * cell now passes. The four that stay lose as many games as the lead accepted or fewer, all at the nightly's depth and three on another seed than
  * before; Khan Rafid IV keeps 16 and wins 14 (the seeds below are today's). No figure was loosened and no cell was added.
  *
+ * GH-3507 (1 Jan 2027, all 30 seeds at every reading): faster missiles, and plans that give a broken engineer squad its order again, took three of those
+ * four out, each because its cell now wins every seed: Jurf Nadi III (GH-3294's 28 of 30, the one entry that held at CI's depth), Jurf Nadi IV and
+ * Wadi Halam I, all on Harder. Khan Rafid IV stays as it was.
+ *
  * A cell is parked AT its recorded figure (`accepted`, GH-3220), not at any: one that reads worse is red.
  */
 export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
-  { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 17 (defeat)' },
-  { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 24 (defeat)' },
-  { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 18 (defeat)' },
   { plan: 'khan_rafid_4_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 16 (defeat)', issue: LADDER_ISSUE, ruling: LADDER_RULING },
 ];
 
