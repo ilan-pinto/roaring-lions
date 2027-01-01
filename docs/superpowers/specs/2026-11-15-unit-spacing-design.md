@@ -401,6 +401,11 @@ hull's legs are GH-421's, unchanged):
   next stood behind it for good. `mobilityKilled` is asked in the queue test, in the branch that tells a stopped body
   from a mover (an order to a knocked-out hull sets `moving`), and in the drive-round's queue exception. One that lies
   on the goal itself still ends the leg.
+- **A body stopped short of a place heads no queue there** (GH-3451; for hulls too). B+'s queue test read a unit that
+  fires on an order from where its gun reaches, a team in reach of its demolition or its tunnel, and a stuck hull put
+  right, as heads of a queue at a goal they were never going to stand on. Every stop on the way drops the goal
+  (`stopShort`); while a fire order stands the goal has to stay, so the queue test and the drive-round's queue exception
+  ask for the order (`focusTarget`).
 - **A sweep is not a range leg**: every sweeper of a side walks to the same last-seen spot, and as range
   legs six of them ended on one point. A sweeper stopped short of a spot a standing body covers counts it as
   searched (`sepGoalCovered`, in `stepSweep`).
@@ -501,10 +506,9 @@ What this does not close, each measured or constructed:
 
 - the starting layout's overflow;
 - the enemy and civilian spread;
-- production at a camp exit (today every build spawns on `structureExit` and stacks until it moves);
-- unloading;
-- leaving a building;
-- surfacing at a vent;
+- production at a camp exit (as built, GH-3294: "Coming out" below);
+- unloading and leaving a building (as built, GH-3295: "Coming out" below);
+- surfacing at a vent (not yet: it makes a raid fight harder, a ruling of its own);
 - a `reinforce` trigger;
 - a wave.
 
@@ -518,6 +522,21 @@ lattice outward, each ring visited clockwise from north. A candidate is taken wh
 - its body clears every living participant within reach by the pair distance.
 
 The first candidate that passes wins. Reach is 6 tiles for a soft (mid-mission) spawn and 12 for a start.
+
+**Coming out (GH-3294, the first part of S6 as built).** A ring walked clockwise from north is not the same walk at the
+other end of a mirrored map, so a camp there would have set its units down in a different pattern. The helper
+takes one more argument, `out`, the heading the unit comes out along: each ring is then a fan, the lattice point
+`out` looks at and one step to either side in turn, and a map and its half-turn twin give half-turn twins. With
+`out` it also refuses the line between a closed tile and an open one, a tile with a wheeled barrier, and a place
+whose walk is more than one tile longer than the straight way (being reachable is not enough: the first form put
+men across a wall when a way round it fitted in the window), and takes
+a hull whose middle is off its centre as reaching its longer way both ways (both camps build facing the same way,
+which is not the twin's facing). Without `out`, which is what every start uses, the search is the one above, to
+the bit.
+
+GH-3295 uses the same call where a unit leaves something: behind a vehicle's ramp and out of a building's door.
+Vent surfacing, `reinforce` triggers, waves and the enemy and civilian spread are still to do.
+
 **With no candidate, the requested point is used: today's behaviour, never a refusal, never a throw** for a
 soft spawn.
 

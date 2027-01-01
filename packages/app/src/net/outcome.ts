@@ -308,10 +308,10 @@ export function outcomeOf(sim: OutcomeSim, tick: number, costOf: (typeId: string
     if (g !== null) return g;
   }
   // GH-1896 (the lead's ruling of 30 Nov 2026): a side whose every living unit has been an aircraft for the whole grace has lost, whatever its
-  // aircraft are armed with (a force with nothing that can shoot one cannot end the match otherwise; passengers in a carrier count as ground units;
-  // the clock is read only on hash ticks, so the grace is 1,200 to 1,219 ticks and a ground unit fielded between expiry and the next hash tick
-  // cancels the loss, the same on both seats). Off with the rule off (campaigns, every sim a room did
-  // not switch on), so `airOnlyLost` is always false there.
+  // aircraft are armed with (a force with nothing that can shoot one cannot end the match otherwise; passengers in a carrier count as ground units).
+  // The sim latches a loss when the 1,200 ticks run out (GH-3316), so reading it up to 19 ticks later, on a hash tick, changes nothing: a ground
+  // unit fielded in between does not cancel it. Off with the rule off (campaigns, every sim a room did not switch on), so `airOnlyLost` is
+  // always false there.
   const wouldStand = SIDES.filter((side) => armedStanding(sim, side) || production?.canField(side) === true);
   // The rule decides between two sides that would both stand; a side alone in `wouldStand` has already won the ordinary way (the other has nothing
   // armed), and its own expired clock must not turn that into a draw on a hash tick that sees both facts at once.

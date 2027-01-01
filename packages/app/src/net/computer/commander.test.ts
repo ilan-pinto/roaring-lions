@@ -882,3 +882,38 @@ describe('mass: the march waits for a strength edge it has seen, and masses agai
     expect(marches(out.commands)).toHaveLength(1);
   });
 });
+
+describe('GH-3508: the computer keeps its medic back', () => {
+  const medic = unit(9, [10, 40], { type: 'inf_medic_squad' });
+  const squad = [unit(1, [10, 41]), unit(2, [11, 40])];
+  const named = (cs: readonly Command[]): number[] => cs.flatMap(ids);
+
+  it('no task orders it and the sweep leaves it: the march and the defence take the others only', () => {
+    for (const contacts of [[], [contact(90, [16, 40])]]) {
+      const v = view({ units: [...squad, medic], contacts });
+      const out = createCommander({ zones: false, produce: false })(v, ctx());
+      expect(named(out.commands)).toEqual([1, 2]);
+      expect(named(sweepStragglers(v, out.commands, out.keep))).toEqual([]);
+      expect(out.keep.has(9)).toBe(true);
+    }
+  });
+
+  it('it takes no zone share and does not hold a zone for the others', () => {
+    const board = [zone('near', [14, 30, 4, 4], 'none'), zone('mine', [9, 39, 3, 3], 'mine')];
+    const out = createCommander({ defend: false, produce: false })(view({ units: [medic, ...squad] }), ctx(board));
+    expect(named(out.commands)).not.toContain(9);
+    // One of the two squads holds the zone, never the medic, though it stands in it and comes first.
+    expect([...out.keep].filter((i) => i !== 9)).toHaveLength(1);
+  });
+
+  it('with only a medic left it gives no order at all', () => {
+    const out = createCommander({ zones: false, produce: false })(view({ units: [medic] }), ctx());
+    expect(out.commands).toEqual([]);
+    expect(named(sweepStragglers(view({ units: [medic] }), out.commands, out.keep))).toEqual([]);
+  });
+
+  it('switched off, it marches with the force as any unit does (what the probe\'s stand-in does in its marched arm)', () => {
+    const out = createCommander({ zones: false, produce: false, holdRescue: false })(view({ units: [...squad, medic] }), ctx());
+    expect(named(out.commands)).toEqual([1, 2, 9]);
+  });
+});

@@ -13,6 +13,7 @@ import { roomReserved } from './versus-reserved';
 import { versusRoster, withoutMissileStock, withoutSupply, withoutTend } from './versus-roster';
 import { offlineSpecialsBySide } from './offline-specials';
 import { offlineSwapsBySide } from './offline-swaps';
+import { offlineMedicBySide } from './offline-medic';
 import { breachOpenIn } from './versus-breach';
 import { unitCost } from './outcome';
 import { tunnelRouteOf } from './tunnel-route';
@@ -40,6 +41,9 @@ export interface MatchWorld {
   /** GH-3349: the swaps each SIDE's placed force was built with (`offlineSwapsBySide`), special and the unit it replaced: an offline
    *  match against the computer that has no camp. `[[], []]` in every room and in every match with a camp. */
   swapsBySide: readonly [readonly ForceSwap[], readonly ForceSwap[]];
+  /** GH-3508: whether each SIDE's placed force has a medic team on top (`offlineMedicBySide`): the KDF seats of an offline match
+   *  against the computer. `[false, false]` in every room. */
+  medicBySide: readonly [boolean, boolean];
   /** Each SIDE's resolved doctrine (GH-1383 slice 2, `doctrine-prepass.ts`): the ONE source of a side's camp menu, population
    *  cap, purse and prices. Every reader of "what may this side build" reads this and never a faction's base file directly (T7). A side
    *  with no pick holds its faction's base, by reference (T2). Unreachable with a pick until slice 3 puts one in the config. */
@@ -178,7 +182,9 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   const anchors = versusAnchors(mapJson);
   // GH-1389: a computer level's stated force handicap is the seat's own `withhold`, read here and nowhere else: the sim
   // only ever sees the units that were spawned. No seat carries one outside an offline match against a level.
-  const { bySide } = versusSpawns(sim, typeOfBySide, anchors, factions, endOfSide, [seats[0]?.withhold, seats[1]?.withhold], roomReserved(map, factions), swapsBySide);
+  // GH-3508: the medic an offline match's config gives a KDF seat; no room's config can.
+  const medicBySide = offlineMedicBySide(config);
+  const { bySide } = versusSpawns(sim, typeOfBySide, anchors, factions, endOfSide, [seats[0]?.withhold, seats[1]?.withhold], roomReserved(map, factions), swapsBySide, medicBySide);
   // The runtime comes AFTER both forces, so every entity id a mirror room
   // spawned, and so every mirror byte, is what it was; a mirror builds none.
   // GH-976: a win-mode room (never an economy room, `economyRoom`) plays a goals-only runtime instead.
@@ -194,7 +200,7 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   // GH-976 v2: the set-up, after the forces and the runtime and before any tick. A restored world is built through this same path, so
   // the region and the kit's type indices (config, not state) are what the source had. A v1 flag room takes none of it.
   const setup = flagSetupRoom(config) ? beginMatchSetup(sim, config.map, map, anchors, endOfSide, structTypes) : null;
-  return { sim, typeOf, typeOfBySide, kitBySide, specialsBySide, swapsBySide, doctrineBySide: doctrinal.doctrineBySide, catalogueBySide: doctrinal.catalogueBySide, mapJson, map, anchors, factions, endOfSide, bySide, runtime, winMode: config.winMode ?? null, fieldWorks: works, campWipe: config.winMode === 'camp' && versusModes[config.map]?.modes.camp?.wipe === 'after_camp' ? 'after_camp' : 'ends', structureTypes, setup };
+  return { sim, typeOf, typeOfBySide, kitBySide, specialsBySide, swapsBySide, medicBySide, doctrineBySide: doctrinal.doctrineBySide, catalogueBySide: doctrinal.catalogueBySide, mapJson, map, anchors, factions, endOfSide, bySide, runtime, winMode: config.winMode ?? null, fieldWorks: works, campWipe: config.winMode === 'camp' && versusModes[config.map]?.modes.camp?.wipe === 'after_camp' ? 'after_camp' : 'ends', structureTypes, setup };
 }
 
 /** GH-2362: `roster` with each Store special either side fields that it lacks (the held ones, `VERSUS_HELD_UNITS`) appended, in

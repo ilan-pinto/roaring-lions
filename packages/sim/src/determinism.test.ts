@@ -54,7 +54,7 @@ import { FWD_TICKS, forwardDrive, forwardWorld } from './runtime-forward-world.t
 import { GATE_WORLD_TICKS, gateWorld, runGateWorld } from './gate-world.test-helper';
 import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fire-world.test-helper';
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
-import { FIELD_BUDGET_BACK_TICK, FIELD_BUDGET_ORDER_TICK, FIELD_BUDGET_WORLD_TICKS, fieldBudgetWorld } from './field-budget-world.test-helper';
+import { FIELD_BUDGET_BACK_TICK, FIELD_BUDGET_ORDER_TICK, FIELD_BUDGET_WORLD_TICKS, fieldBudgetWorld, runLoneOrderWorld } from './field-budget-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
@@ -2057,8 +2057,8 @@ function fieldBudgetWorldRun(): { hash: number; queued: number[] } {
   return { hash: w.sim.hash(), queued };
 }
 
-// FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, its split, the lists, the drain or
-// their fold changes; say why in the commit that moves it. Moved 31 Dec 2026 from 2027923252: the budget doubled, and the world's
+// FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, its split, the lists or the drain
+// changes (not their fold: it is read when they are empty; `LONE_ORDER_WORLD_PIN` below sees that); say why in the commit that moves it. Moved 31 Dec 2026 from 2027923252: the budget doubled, and the world's
 // map doubled with it (64 x 64 to 128 x 64), so a side still builds 32 a tick and the lists still fill. With the budget at 1e12 (spreading off) the queue never fills and the pin reads otherwise.
 const FIELD_BUDGET_WORLD_PIN = 2751196980;
 
@@ -2073,6 +2073,30 @@ describe('determinism of a world that fills the field-build budget (500-tick rep
 
   it('the pinned hash', () => {
     expect(fieldBudgetWorldRun().hash).toBe(FIELD_BUDGET_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// LONE_ORDER_WORLD_PIN (GH-3484): a NEW pin, not a moved one. 200 units, an order each in one tick, then a patrol of all 200: the replay in
+// which a unit stands with its order until its own path is built, and in which a patrol's legs share their search for a free tile. The world is
+// `loneOrderWorld` in `field-budget-world.test-helper.ts`. Its hash is folded on every tick a unit waits, so it is also the one pin that sees the deferred lists'
+// block of hash() (`FIELD_BUDGET_WORLD_PIN` is read once, at the end, when the lists are empty).
+//
+// LONE_ORDER_WORLD_PIN: born 2026-12-31 (GH-3484), read from the first run. It moves when the budget, its split, the lists, their fold, the
+// stand or the patrol's search changes; say why in the commit that moves it.
+const LONE_ORDER_WORLD_PIN = 1426103233;
+
+describe('determinism of 200 units with an order each, and of their patrol (700-tick replay, GH-3484)', () => {
+  it('two runs from the seed agree, and units stand waiting for a path after both', () => {
+    const a = runLoneOrderWorld();
+    expect(runLoneOrderWorld()).toEqual(a);
+    // The order tick queues side 0's 127 and side 1's 7; both sides are served by the fourth tick after, and so again for the patrol.
+    expect(a.waited).toEqual([[10, 134], [11, 95], [12, 63], [13, 25], [300, 134], [301, 95], [302, 63], [303, 31]]);
+    expect(a.stood).toBe(134);
+  });
+
+  it('the pinned hash', () => {
+    expect(runLoneOrderWorld().hash).toBe(LONE_ORDER_WORLD_PIN);
   });
 });
 
@@ -2326,7 +2350,9 @@ describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
 // a clock, a reset, the hp rate) or the fold of its four columns changes; say why in the commit that moves it.
 // Moved 2026-12-22 (GH-2951), 534926874 -> 3211165037: a repairer in place now has its goal where it stands (`stepRepairers`), and the
 // world's repairers come into place, so their `goalX`/`goalY` fold differently. Nothing else in the world moved; S2 is unshipped (epoch 10).
-const REPAIR_WORLD_PIN = 3211165037;
+// Moved 2026-12-31 (GH-3451), 3211165037 -> 4033117549: a stuck hull its crew puts right, and which has no order, now has its goal where
+// it stands (`stepFieldFix`). With that one line out the old number comes back; no other pin in this file moves.
+const REPAIR_WORLD_PIN = 4033117549;
 
 describe('determinism of a repair world (3,400-tick replay, GH-10 S2)', () => {
   it('two runs agree, and the run holds a repairer hit, a reset, a hull move, a hand-over and the three steps in order', () => {

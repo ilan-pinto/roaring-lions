@@ -1609,7 +1609,7 @@ never ends a match against a lone `heli_peten`; the cap was the only way out (mi
 
 - **The clock is the sim's, the check is the app's.** `Sim.setAirOnlyRule(1200)` (a room's config, set before the first tick by `buildMatchWorld` when
   `config.winMode === undefined`; never by a mission) turns on `stepAirOnly`, the last step of a tick: per side, `airOnlySince` is the tick its living units
-  first were all aircraft (`UnitType.isAir`, the authored `mobility.domain`; at least one alive), -1 while it holds a ground unit or nothing. `airOnlyLost(side)`
+  first were all aircraft (`UnitType.isAir`, the authored `mobility.domain`; at least one alive), -1 while it holds a ground unit or nothing (and frozen once the side has lost, GH-3316). `airOnlyLost(side)`
   is `tick - since >= grace`. `outcomeOf` (`packages/app/src/net/outcome.ts`) reads it: a lost side is not standing, so the other wins `by: 'annihilation'`
   with an app-only `cause: 'air_only'` (the wire, the room and the A3 record keep `annihilation`; a new `by` would need a lock-step deploy). Both sides lost on one
   tick is the mutual draw.
@@ -1621,7 +1621,7 @@ never ends a match against a lone `heli_peten`; the cap was the only way out (mi
 - **Win-mode rooms** (flag, camp, points) never switch it on: a side with only aircraft can still play for the goal.
 - **Witnesses:** `air-only-rule.test.ts` (the clock), `AIR_ONLY_WORLD_PIN` in `determinism.test.ts`, the snapshot witness world `aircraft-only end rule`
   (the one world in which `airOnlySince` moves), and `air-only-end.test.ts` (the check, the constructed stall, campaigns unchanged).
-- **Reviewed (sim-guard, Opus), and what it left open.** (a) The grace is 1,200 to 1,219 ticks and not latched: `outcomeOf` reads it only on hash ticks, so a ground unit fielded between expiry and the next hash tick cancels the loss (the same on both seats). (b) Passengers inside a carrier aircraft count as ground units, and so does a wounded man on the field (finite: `bleed_s`); the air carriers are held out of versus (`VERSUS_HELD_UNITS`), so revisit when one opens. (c) **The rule removes a side even if its production could field a ground unit** (`production.canField`): an economy room where the enemy parks on the camp exit pauses the production clock, so a paid squad never spawns and the side loses at 1,200 ticks. That is the ruling's literal "fields a ground unit"; it is the lead's to rule on if it should count a queued build. (d) **The placed-force probe plays the rule on request** (GH-2298, 15 Dec 2026): `pnpm versus:probe -- --air-only` calls `setAirOnlyRule(AIR_ONLY_GRACE_TICKS)` in the placed-force world, and a game the rule ends is its own finish, `airOnly` (the table's `air` column, the per-seed file's `by`, and the file's `airOnly: true` mark, which the S4 gate will not pair with an unmarked file). Without the flag that world is unchanged and a stall still ends at the cap. The economy and tunnel arms are a room's own world (`buildMatchWorld`) and always played the rule; they now name its finish too, after the line, instead of counting it as annihilation. The field-works arm (`versus-works.ts`) is a room's world too and plays the rule, but still counts its finish as annihilation; `playCamps` (`versus-breach.ts`) and the other placed-force helper worlds never call it; a win-mode room (`versus-modes.ts`) never plays it, as in a real room. (e) `restoreSim` refuses a clock that is below -1, after the match's tick, or set with the rule off in the target (a different non-zero grace cannot be seen: config rows are not encoded, only the hash fold of the grace catches it).
+- **Reviewed (sim-guard, Opus), and what it left open.** (a) The grace is 1,200 ticks and the loss is latched (GH-3316): `outcomeOf` reads it only on hash ticks, so once `airOnlyLost` is true `stepAirOnly` leaves that side's clock alone, and nothing fielded or lost afterwards clears it. No new column: the latch is the old clock, not rewritten. (b) Passengers inside a carrier aircraft count as ground units, and so does a wounded man on the field (finite: `bleed_s`); the air carriers are held out of versus (`VERSUS_HELD_UNITS`), so revisit when one opens. (c) **The rule removes a side even if its production could field a ground unit** (`production.canField`): an economy room where the enemy parks on the camp exit pauses the production clock, so a paid squad never spawns and the side loses at 1,200 ticks. That is the ruling's literal "fields a ground unit"; it is the lead's to rule on if it should count a queued build. (d) **The placed-force probe plays the rule on request** (GH-2298, 15 Dec 2026): `pnpm versus:probe -- --air-only` calls `setAirOnlyRule(AIR_ONLY_GRACE_TICKS)` in the placed-force world, and a game the rule ends is its own finish, `airOnly` (the table's `air` column, the per-seed file's `by`, and the file's `airOnly: true` mark, which the S4 gate will not pair with an unmarked file). Without the flag that world is unchanged and a stall still ends at the cap. The economy and tunnel arms are a room's own world (`buildMatchWorld`) and always played the rule; they now name its finish too, after the line, instead of counting it as annihilation. The field-works arm (`versus-works.ts`) is a room's world too and plays the rule, but still counts its finish as annihilation; `playCamps` (`versus-breach.ts`) and the other placed-force helper worlds never call it; a win-mode room (`versus-modes.ts`) never plays it, as in a real room. (e) `restoreSim` refuses a clock that is below -1, after the match's tick, or set with the rule off in the target (a different non-zero grace cannot be seen: config rows are not encoded, only the hash fold of the grace catches it).
 
 ## A repair order and giving up end a defuse order (GH-3277, 28 Dec 2026)
 
@@ -2169,6 +2169,22 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
   given an order and not the tile it lies on, so a plain order to that tile stops against it instead of taking the tile
   beside; and one knocked out on a march stays in its formation, so `groupPace` keeps its speed and every checkpoint
   waits the whole dress (a column of three: 58 s against 19 s when the same hull is destroyed).
+- **A unit stopped short of a place heads no queue there** (GH-3451; the third of a family after the halt, GH-3293, and the
+  knocked-out hull, GH-3341, and like that one it holds for hulls too). A unit with an order to fire chases to the enemy's
+  tile and stops where its gun reaches, up to 14 tiles off, with that tile still its goal. The next unit sent there stopped
+  behind it with its order done. One right-click with a mixed selection does exactly that (those that can hurt him fire, the
+  rest are sent to his tile): 322 of 400 such clicks left one squad or Namer up to 12 tiles behind. Two rules:
+  1. `stopShort` is the one stop that is not an arrival. It drops the goal of a unit with a body, and every order that ends
+     on the way goes through it: a halt, a fire order that is over (the target dead, lost or given up, or another order in
+     its place), a team in reach of the house it demolishes or the tunnel it charges, the teams a breach stops on their way,
+     a rider whose lift left, and a stuck hull put right by its crew or a workshop. **A new stop on the way belongs there.**
+  2. while the fire order stands, the goal must stay (a stop refused in mid-pass, `SEP_THRU_HOLD`, needs it), so
+     `sepAtContact` and `sepGoesRound` ask `focusTarget` as they ask `mobilityKilled`.
+  Left as they are, because the unit stands at the place or nobody else is sent to it: a team at a device (one tile), one
+  waiting at a full house's door, a medic beside his man, a repairer whose job ended on the way, a squad that rallies on
+  its flight. The proofs are `short-stop.test.ts` (each stop, squad and tank) and `tools/src/right_click_group.test.ts` (30
+  right-clicks on shipped units). **No playtest, balance run or versus table can see this**: the plans and the computer never
+  give an order to fire.
 - **Cost** (the sim-guard read, 28 Dec): with foot bodies, 400 squads on the march take `stepMovement` from 0.17 to 3.4 ms
   a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
   (camp exits) is where heaps are made, so it should know.
@@ -2266,6 +2282,30 @@ Not closed, each constructed or seen: a player's stop order to both teams in mid
 that runs out (orders changed in mid-pass to the same way, or both held up for six seconds); two teams that rout
 from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
 would close all three and the valve's residue with them; it is not built.
+
+## Where a unit appears in play (GH-3294 and GH-3295, GH-1360 slice S6, 31 Dec 2026)
+
+One rule, `Sim.freeSpotNear(..., out)`: the place asked for if the unit's body is clear of everybody there, else the nearest
+that is, within `SOFT_FREE_SPOT_REACH` (6 tiles) and not across a wall (the walk there is at most a tile longer than the straight
+way), fanning out to both sides of the heading `out`. When nothing is clear the
+place asked for comes back: never a refusal, never a throw. **A caller that must treat both ends of a versus map alike passes
+`out`**: without it the rings are walked from north, which the other end of the map sees upside down.
+
+- **A camp** (`MissionRuntime.deploySpot`): from the exit, out of the door (`structureExitHeading`). A line with no camp does the
+  same round `player_start`. An exit the unit cannot stand on is first moved as before (GH-3309), so a hull is never put in a
+  pocket it cannot drive out of. An aircraft keeps the exit: its pad.
+- **Out of a carrier** (`disembark`): from the hull's own middle, away from its front, so the first man is behind the ramp. An
+  aircraft on the ground is no body, so its riders start from their old tiles (`unloadAir`) and move only if one is taken. A
+  medic on foot still puts his man down at his feet. A set-up's refusal is decided first, and as before.
+- **Out of a building** (`leaveStructure`): from the exit tile. The first man out of an empty doorway stands ON it, which is
+  what `tools/validate_devices.mjs` relies on when it refuses a device there. `tools/src/house_exits.test.ts` lets squads out of every shipped
+  building and counts the walk.
+- **Up a tunnel's vent: not yet.** Teams still come up on the one spot. Spread out they are no longer pinned together, so a raid
+  fights harder, and that is a ruling of its own.
+- A test that builds a unit where somebody already stands no longer gets the exit tile. Clear the ground first if the tile is
+  the subject (`tools/src/deploy_blocked_ground.test.ts`).
+- Witnesses: `emergence.test.ts` (60 random worlds against their twins, among others) and `packages/app/src/net/camp-exits.test.ts`
+  (ten shipped units from every camp a Kingdom against Sarim room opens on).
 
 ## Explosive devices (GH-7; the design is GH-2791, accepted 20 Dec 2026)
 
