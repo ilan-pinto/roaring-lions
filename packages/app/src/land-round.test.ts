@@ -32,7 +32,7 @@ import {
   type TerrainInput,
 } from '@lions/render/terrain';
 import { openSightLines } from './land-sight.fixture';
-import { landTonesWritten } from './land-written.fixture';
+import { landTonesFor } from './renderer-options';
 
 const BG = paletteColor('shadow.1');
 const raw = maps as unknown as Record<string, MapJson>;
@@ -47,9 +47,8 @@ interface Built {
 
 function build(id: string, outline?: Outline, cut = true): Built {
   const file = raw[id] as MapJson;
-  // Deir Amun III is the coast's worn bank, and the hill maps get their block with the round ends (GH-3389): neither
-  // file carries one yet.
-  const land: NonNullable<MapJson['land']> = id === 'deir_amun_3' ? { cliffs: 'worn', plants: 'clumps', ground: 'coast' } : HILLS.includes(id) ? { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } : { ...file.land };
+  // Deir Amun III is the coast's worn bank; its file carries no land block on this branch.
+  const land: NonNullable<MapJson['land']> = id === 'deir_amun_3' ? { cliffs: 'worn', plants: 'clumps', ground: 'coast' } : { ...file.land };
   delete land.outline;
   if (!cut) delete land.cliffs;
   const parsed = parseMap({ ...file, land: { ...land, ...(outline !== undefined ? { outline } : {}) } });
@@ -58,7 +57,7 @@ function build(id: string, outline?: Outline, cut = true): Built {
   const typeIdx = new Map<string, number>();
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
-  const tones = landTonesWritten(parsed, 'high');
+  const tones = landTonesFor(parsed, 'high');
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
   const composed = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false).composed;
   const input = composed.input as TerrainInput;
@@ -98,19 +97,19 @@ function cornerTouches(rows: readonly string[]): [number, number][] {
   return out;
 }
 
-/** The maps held here with strong ends. The four Tel Marum files ask for them; the hill maps' do not yet (GH-3389, step 2). */
+/** The maps held here with strong ends. The files of all eleven ask for them (the hill maps since GH-3389, step 2). */
 const TEL_MARUM = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'];
 const HILLS = ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'];
 
 /**
  * What the suite must find on each hill map, or a check that found nothing to look at would pass: cut tiles, cut tiles the
  * camera check reads, corners free to turn, samples of ground the rock has left, pieces of the map's edge wall, and mound samples that moved. LITERALS, a
- * little under what was counted on 30 Dec 2026. Umm Zeitoun I has 30 tiles of cut rock in three small piles.
+ * little under what was counted on 30 Dec 2026 (Qarn Hadid III again on 31 Dec 2026: 13 of its thin tiles are mounds now, GH-3389). Umm Zeitoun I has 30 tiles of cut rock in three small piles.
  */
 const FOUND: Readonly<Record<string, { rock: number; seen: number; corners: number; bare: number; edge: number; mound?: number }>> = {
   qarn_hadid: { rock: 140, seen: 130, corners: 4, bare: 150, edge: 185 },
   qarn_hadid_2: { rock: 340, seen: 320, corners: 11, bare: 450, edge: 85 },
-  qarn_hadid_3: { rock: 95, seen: 75, corners: 2, bare: 120, edge: 240, mound: 40 },
+  qarn_hadid_3: { rock: 85, seen: 65, corners: 2, bare: 95, edge: 240, mound: 40 },
   umm_zeitoun: { rock: 28, seen: 16, corners: 0, bare: 12, edge: 30 },
   umm_zeitoun_2: { rock: 105, seen: 80, corners: 0, bare: 60, edge: 32, mound: 12 },
   umm_zeitoun_3: { rock: 105, seen: 44, corners: 8, bare: 250, edge: 120, mound: 25 },
@@ -146,8 +145,8 @@ describe('GH-3187 land.outline: without the key nothing changes', () => {
 });
 
 describe('GH-3187 land.outline: the maps that carry it', () => {
-  it('the four Tel Marum maps ask for strong ends, and no other map asks for any', () => {
-    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual(TEL_MARUM.map((id) => `${id} strong`).sort());
+  it('the four Tel Marum maps and the seven hill maps ask for strong ends, and no other map asks for any', () => {
+    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual([...TEL_MARUM, ...HILLS].map((id) => `${id} strong`).sort());
   });
 });
 
@@ -555,9 +554,16 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
 // or either normal made `UP_NORMAL` (`ground.ts`).
 describe('the wall at the map\'s own edge is one rock: a cut block\'s side and the plain rock beside it are one stone, lit alike', () => {
   it.each([
+    ['qarn_hadid', 5],
+    ['qarn_hadid_2', 21],
+    ['qarn_hadid_3', 47],
     ['tel_marum', 60],
     ['tel_marum_2', 9],
     ['tel_marum_3', 20],
+    ['umm_zeitoun', 69],
+    ['umm_zeitoun_2', 36],
+    ['umm_zeitoun_3', 26],
+    ['umm_zeitoun_4', 39],
   ] as const)('%s: %i stretches', (id, stretches) => {
     const { input, ground } = build(id, 'strong');
     const { positions: P, colors: C, normals: N, indices: I } = ground.mesh;

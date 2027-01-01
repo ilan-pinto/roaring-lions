@@ -67,6 +67,19 @@ export interface MeshData {
 
 /** Everything a terrain builder is allowed to read. */
 /**
+ * GH-3389: the corners of the tile grid where a hump touches other rock and the two other tiles are open. The sim lets no
+ * unit through one, so the rock is drawn whole across it.
+ */
+export interface HumpJoins {
+  /** Per corner, `(width + 1)` to a row: 0, or 1 where the rock is north-west and south-east of it, or 2 where it is
+   *  north-east and south-west. */
+  readonly corner: Uint8Array;
+  /** The least the two rocks' own levels are, per corner, where one of the two is cut rock: the join stands no higher
+   *  there. 0 where both are humps. */
+  readonly under: Uint8Array;
+}
+
+/**
  * GH-3187: the map's one-tile ridges as humps. `mask` is 1 on each such tile; `top` is the hump's summit there in LEVELS
  * (read on `mask` tiles only).
  */
@@ -75,6 +88,8 @@ export interface RidgeHumps {
   readonly top: Float32Array;
   /** Per tile, 1 where the tile is rock (`^`) and NOT a hump: a hump's flank never runs into it (`surface.ts`). */
   readonly rock: Uint8Array;
+  /** Where the rock touches at a corner alone, and is drawn joined (`crown.ts` `humpJoins`). Absent: nowhere. */
+  readonly joins?: HumpJoins;
   /** How much the mounds' outline curves (`TerrainInput.cliffsRound`). Absent: they stand on their tiles' lines. */
   readonly bend?: RoundStrength;
 }

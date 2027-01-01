@@ -381,7 +381,7 @@ import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
 import { isDebugLayer, FX_FLAG_LAYERS, unknownDebugLayerMessage, type FxFlagLayer } from './debug-layers';
 import { buildTerrainSurface, isTerrace, terrainSurfaceFrom, type TerrainSurface } from './terrain/surface';
-import { cliffContext, type CliffContext } from './terrain/cliff';
+import { cliffContext, forgetLandWork, type CliffContext } from './terrain/cliff';
 import {
   buildControlMap,
   buildMacroField,
@@ -4985,6 +4985,8 @@ export class ThreeRenderer implements Renderer {
     this.disposeRetired();
     // GH-3100: the ground photograph's kept pass and targets.
     this.disposeGroundPhotoRig();
+    // GH-3389: the map's cut rock and curved outline, kept in their modules for the fast redraw after a fall.
+    forgetLandWork();
     this.groundLayer?.dispose();
     this.scatterLayer?.dispose();
     this.residualMesh?.geometry.dispose();
