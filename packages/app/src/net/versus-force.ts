@@ -27,7 +27,7 @@ export const VERSUS_KDF: readonly SandboxPlacement[] = [...SANDBOX_KDF, ...VERSU
 
 /** GH-3508: the medic team a KDF seat gets on top of `VERSUS_KDF` where its config says `medic` (an offline match against the
  *  computer; never a room). The offset reads as the table's do (dx toward the enemy, dy along the line): behind the line, the
- *  mirror of the mortar team's. The assembly layout then seats it with the rest of its force. */
+ *  mirror of the mortar team's. It is placed once the force stands in its layout (`versusSpawns`). */
 export const VERSUS_MEDIC: SandboxPlacement = ['inf_medic_squad', -2, -2];
 
 /** The Sarim force for a quick KDF-vs-Sarim friend match (2026-10-14, the
@@ -279,7 +279,7 @@ export function versusUnitTypes(factions: readonly [Faction, Faction], swaps?: r
  *  `TABLE_LAYOUT_EXEMPT` room) is "no layout at all": the bodies stay on the table's own offsets. `swaps`, by SIDE (GH-3349), is the
  *  specials each side fields in place of a standard unit (`versusForceOf`): absent on both, as in every room and every match before it.
  *  `medics`, by SIDE (GH-3508), gives a KDF side `VERSUS_MEDIC` on top. It is placed after BOTH forces, so every other body keeps the
- *  entity id, and so the per-entity RNG stream, it has without it. */
+ *  entity id, and so the per-entity RNG stream, and the place it has without it. */
 export function versusSpawns(
   sim: Sim,
   typeOf: Map<string, number> | readonly [Map<string, number>, Map<string, number>],
@@ -304,17 +304,25 @@ export function versusSpawns(
   const bySide: [number[], number[]] = [[], []];
   for (const [id, dx, dy] of versusForceOf(factions[atFriendly], withhold[atFriendly], anchors, swaps[atFriendly])) bySide[atFriendly].push(placeF(id, atFriendly, ax + dx, ay + dy, faceA));
   for (const [id, dx, dy] of versusForceOf(factions[atHostile], withhold[atHostile], anchors, swaps[atHostile])) bySide[atHostile].push(placeH(id, atHostile, bx - dx, by - dy, faceB));
-  const [medic, mdx, mdy] = VERSUS_MEDIC;
-  for (const side of [atFriendly, atHostile]) {
-    if (!medics[side]) continue;
-    if (factions[side] !== 'kdf') throw new Error(`versusSpawns: side ${side} is ${factions[side]}, which has no medic team`);
-    bySide[side].push(side === atFriendly ? placeF(medic, side, ax + mdx, ay + mdy, faceA) : placeH(medic, side, bx - mdx, by - mdy, faceB));
-  }
   // GH-1360 S4: each end's force stands in the assembly layout facing the other end's anchor, as a mission's starting force does. The tables keep
   // their membership and order, so entity ids and every per-entity RNG stream are what they were; only positions and facings move, before tick 0.
   if (reserved !== null) {
     layOutForce(sim, bySide[atFriendly], anchors.fronts?.friendly ?? frontOf(anchors.friendly, anchors.hostile), reserved);
     layOutForce(sim, bySide[atHostile], anchors.fronts?.hostile ?? frontOf(anchors.hostile, anchors.friendly), reserved);
+  }
+  // GH-3508: the medics come AFTER the layout, so every body of today's two forces keeps its id and its place. The layout
+  // re-seats a whole force for one body more (on both Wadi Tarfan maps all fifteen moved), which would be a different match
+  // and not the same one with a medic in it. Each takes an unoccupied tile behind its own anchor, then the layout's own
+  // lone-body rule moves it off any hull and off reserved ground.
+  const [medic, mdx, mdy] = VERSUS_MEDIC;
+  for (const side of [atFriendly, atHostile]) {
+    if (!medics[side]) continue;
+    if (factions[side] !== 'kdf') throw new Error(`versusSpawns: side ${side} is ${factions[side]}, which has no medic team`);
+    const friendly = side === atFriendly;
+    const id = friendly ? placeF(medic, side, ax + mdx, ay + mdy, faceA) : placeH(medic, side, bx - mdx, by - mdy, faceB);
+    bySide[side].push(id);
+    const front = friendly ? anchors.fronts?.friendly ?? frontOf(anchors.friendly, anchors.hostile) : anchors.fronts?.hostile ?? frontOf(anchors.hostile, anchors.friendly);
+    if (reserved !== null) layOutForce(sim, [id], front, reserved);
   }
   return { bySide };
 }

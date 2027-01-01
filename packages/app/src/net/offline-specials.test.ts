@@ -32,6 +32,10 @@ const REQ: OfflineRequest = { map: 'tel_marum', matchup: 'kdf', callsign: 'Ari',
 const OWNED = ['spg_long_range', 'mbt_lavi_camo', 'inf_grenadier'];
 
 const ids = (w: MatchWorld): string[] => w.sim.unitTypes.map((t) => t.id);
+/** GH-3508: a match against the computer also starts each KDF force with a medic team, which a room does not. This takes the medics
+ *  out of a config, so that what is asserted here is asserted against the same literals as before (`offline-medic.test.ts` is
+ *  the medic's own test). */
+const noMedic = (c: MatchConfig): MatchConfig => ({ ...c, seats: c.seats.map((s) => ({ ...s, medic: undefined })) as MatchConfig['seats'] });
 const run = (w: MatchWorld, n: number, into: MissionEvent[] = []): MissionEvent[] => {
   for (let i = 0; i < n; i++) into.push(...matchTick(w).mission);
   return into;
@@ -209,7 +213,7 @@ describe('5. with no special, the config and the world are today\'s, byte for by
   });
 
   it('an offline economy match with no special hashes to the room pin (tel_marum, KDF v Sarim, 200 ticks)', () => {
-    const w = buildMatchWorld(offlineConfig(REQ));
+    const w = buildMatchWorld(noMedic(offlineConfig(REQ)));
     expect(w.sim.unitTypes).toHaveLength(ROOM_TYPES);
     expect(w.doctrineBySide[0].menu).toEqual(KDF_MENU);
     run(w, 200);
@@ -217,7 +221,7 @@ describe('5. with no special, the config and the world are today\'s, byte for by
   });
 
   it('owning only the medic team (already on the KDF menu) changes nothing in the world either', () => {
-    const w = buildMatchWorld(offlineConfig({ ...REQ, owned: ['inf_medic_squad'] }));
+    const w = buildMatchWorld(noMedic(offlineConfig({ ...REQ, owned: ['inf_medic_squad'] })));
     expect(w.sim.unitTypes).toHaveLength(ROOM_TYPES);
     expect(w.doctrineBySide[0].menu).toEqual(KDF_MENU);
     run(w, 200);
@@ -227,7 +231,7 @@ describe('5. with no special, the config and the world are today\'s, byte for by
   it('a mirror or a win-mode match has no camp menu for a special: the config carries none and the mirror pin holds', () => {
     const mirror = offlineConfig({ ...REQ, matchup: 'mirror', owned: STORE_SPECIALS });
     expect(mirror.seats.map((s) => s.unlocks)).toEqual([[], []]);
-    const w = buildMatchWorld(mirror);
+    const w = buildMatchWorld(noMedic(mirror));
     expect(w.sim.unitTypes).toHaveLength(ROOM_TYPES);
     for (let i = 0; i < 200; i++) w.sim.tick();
     expect(w.sim.hash()).toBe(TEL_MARUM_MIRROR_PIN);
@@ -250,8 +254,9 @@ describe('a replay of a specials skirmish rebuilds the same world', () => {
     run(a, 200);
     run(b, 200);
     expect(b.sim.hash()).toBe(a.sim.hash());
-    // With no special, the scrubbed words are what they always were.
-    expect([scrubbedConfig(offlineConfig(REQ)).matchId, scrubbedConfig(offlineConfig(REQ)).code]).toEqual(['replay', 'REPLAY']);
+    // With no special and no medic, the scrubbed words are what they always were; a KDF seat's medic keeps the offline word too.
+    expect([scrubbedConfig(noMedic(offlineConfig(REQ))).matchId, scrubbedConfig(noMedic(offlineConfig(REQ))).code]).toEqual(['replay', 'REPLAY']);
+    expect([scrubbedConfig(offlineConfig(REQ)).matchId, scrubbedConfig(offlineConfig(REQ)).code]).toEqual(['OFFLINE', 'OFFLINE']);
   });
 });
 

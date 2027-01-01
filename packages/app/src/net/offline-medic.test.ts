@@ -58,13 +58,14 @@ describe('GH-3508: a match against the computer', () => {
     expect([medicsOf(w, 0), medicsOf(w, 1)]).toEqual([1, 1]);
   });
 
-  it('every other body keeps its id and its type: the medics are the last entities placed', () => {
-    const c = offline('wadi_tarfan', 'mirror');
+  it.each([...FACTION_CELLS, ['wadi_tarfan', 'mirror'], ['wadi_tarfan_l', 'mirror']] as const)('%s %s: every other body keeps its id, its type and its place', (map, matchup) => {
+    const c = offline(map, matchup);
     const plain = { ...c, seats: c.seats.map((s) => ({ ...s, medic: undefined })) as unknown as MatchConfig['seats'] };
     const a = buildMatchWorld(plain);
     const b = buildMatchWorld(c);
-    expect(b.sim.entityCount).toBe(a.sim.entityCount + 2);
-    for (let i = 0; i < a.sim.entityCount; i++) expect(b.sim.state.typeIdx[i], `entity ${i}`).toBe(a.sim.state.typeIdx[i]);
+    expect(b.sim.entityCount).toBe(a.sim.entityCount + (matchup === 'mirror' ? 2 : 1));
+    const stood = (w: MatchWorld, i: number): number[] => [w.sim.state.typeIdx[i], w.sim.state.posX[i], w.sim.state.posY[i], w.sim.state.facing[i]];
+    for (let i = 0; i < a.sim.entityCount; i++) expect(stood(b, i), `entity ${i}`).toEqual(stood(a, i));
     for (let i = a.sim.entityCount; i < b.sim.entityCount; i++) expect(b.sim.unitTypes[b.sim.state.typeIdx[i]].id).toBe(MEDIC);
   });
 
