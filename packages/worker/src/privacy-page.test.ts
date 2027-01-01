@@ -99,7 +99,7 @@ describe('the privacy page', () => {
     for (const m of ['Google', 'do not ask Google for your email', "third-party access page", 'We hold no Google token', '"openid" scope only', 'SteamID', 'Sign-in through Steam is paused']) expect(html, m).toContain(m);
     const never = html.split('What is never stored')[1]?.split('</ul>')[0] ?? '';
     expect(never).toContain('Google email address, name and profile picture');
-    expect(PRIVACY_UPDATED).toBe('2026-12-27');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence; GH-2249: the report and chat bullets; GH-3004: the daily counts
+    expect(PRIVACY_UPDATED).toBe('2027-01-01');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence; GH-2249: the report and chat bullets; GH-3004: the daily counts; GH-2250: the day of a first missed match
   });
 
   // GH-1680 C3 (HOLD FOR LEAD: copy): victories write the credit journal and a per-day count of the credits granted.
@@ -120,6 +120,7 @@ describe('the privacy page', () => {
     const queue = html.split('Public matches, reports and queue locks')[1]?.split('<h2>')[0] ?? '';
     for (const m of [
       'a record of each public room made for you (a keyed hash of your account', 'until shortly after the end of that day (UTC)', 'Your connecting address is not written down with them', 'for one hour a cooldown',
+      'The day on which you first miss a match is kept in the same way, until shortly after the end of that day (UTC).',
       'You can report another member', 'nothing that names you', 'never posted to GitHub', 'after 180 days the reported Player ID, the messages and your note are removed',
       // GH-2249: the chat's lines, and that chat is kept nowhere else.
       'the room\'s last messages as your game received them', 'at most ten, yours included', 'unchecked',
