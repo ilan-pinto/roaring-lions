@@ -480,6 +480,35 @@ describe('createPostChain', () => {
     ground.dispose();
   });
 
+  // GH-3437: the depth copy runs after the pass has hidden and swapped, so it sits inside the same `try` as the G-buffer render.
+  it('restores visibility and materials when the depth copy for the upsample throws', () => {
+    const { scene, pass, world, outlineHull } = aoOverScene();
+    const ao = pass as GTAOPass & { sceneDepth: (() => THREE.DepthTexture | null) | null };
+    const twoSided = meshWith({ normals: true });
+    (twoSided.material as THREE.Material).side = THREE.DoubleSide;
+    const own = twoSided.material;
+    scene.add(twoSided);
+    const write = new THREE.WebGLRenderTarget(8, 6);
+    const read = new THREE.WebGLRenderTarget(8, 6);
+    write.depthTexture = new THREE.DepthTexture(8, 6);
+    read.depthTexture = new THREE.DepthTexture(8, 6);
+    ao.sceneDepth = () => write.depthTexture;
+    const renderer = fakeRendererWithShadows(scene);
+    (renderer as unknown as { copyTextureToTexture: () => void }).copyTextureToTexture = () => {
+      throw new Error('depth copy failed');
+    };
+
+    expect(() => ao.render(renderer, write, read, 0, false)).toThrow('depth copy failed');
+
+    expect(outlineHull.visible).toBe(true);
+    expect(world.visible).toBe(true);
+    expect(twoSided.material).toBe(own);
+    expect(renderer.shadowMap.autoUpdate).toBe(true);
+    write.dispose();
+    read.dispose();
+    pass.dispose();
+  });
+
   describe('GH-3437: the depth the AO upsample reads', () => {
     type AoInternals = GTAOPass & {
       sceneDepth: (() => THREE.DepthTexture | null) | null;
